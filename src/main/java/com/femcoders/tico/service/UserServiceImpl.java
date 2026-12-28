@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -54,6 +55,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public UserResponse createUser(AdminCreateUserRequest userDto) {
+        requireRoles(userDto.roles());
         User user = userMapper.toEntity(userDto);
         user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
         User savedUser = userRepository.save(user);
@@ -127,6 +129,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserResponse updateUser(Long id, UpdateUserRequest dto) {
+        requireRoles(dto.roles());
         User currentUser = authService.getAuthenticatedUser();
 
         if (currentUser.getId().equals(id) && !dto.roles().contains(UserRole.ADMIN)) {
@@ -144,6 +147,12 @@ public class UserServiceImpl implements UserService {
 
         userMapper.updateEntity(dto, target);
         return userMapper.toResponseDTO(userRepository.save(target));
+    }
+
+    private void requireRoles(Set<UserRole> roles) {
+        if (roles == null || roles.isEmpty()) {
+            throw new BadRequestException("Se requiere al menos un rol");
+        }
     }
 
     @Override

@@ -156,12 +156,15 @@ public class TicketServiceImpl implements TicketService {
                 User currentUser = authService.getAuthenticatedUser();
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-                if (currentUser.getRoles().contains(UserRole.EMPLOYEE)) {
-                        if (!ticket.getCreatedBy().getId().equals(currentUser.getId())) {
-                                throw new ResourceNotFoundException("Ticket", "id", ticketId);
-                        }
+                if (!isAdminOrCreator(currentUser, ticket)) {
+                        throw new ResourceNotFoundException("Ticket", "id", ticketId);
                 }
                 return ticketMapper.toResponseDTO(ticket);
+        }
+
+        private boolean isAdminOrCreator(User user, Ticket ticket) {
+                return user.getRoles().contains(UserRole.ADMIN)
+                                || ticket.getCreatedBy().getId().equals(user.getId());
         }
 
         @Override
