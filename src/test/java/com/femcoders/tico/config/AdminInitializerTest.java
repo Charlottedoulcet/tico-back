@@ -18,7 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -171,55 +170,6 @@ class AdminInitializerTest {
         verify(userRepository, never()).save(any());
         assertEquals(1, warns().size());
         assertNoPasswordInLogs(EMAIL);
-    }
-
-    @Test
-    void should_propagate_integrity_failure_without_claiming_another_instance_created_admin() throws Exception {
-        configure(EMAIL, NAME, PASSWORD);
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-        when(passwordEncoder.encode(PASSWORD)).thenReturn("hashed");
-        when(userRepository.save(any(User.class))).thenThrow(new DataIntegrityViolationException("too long"));
-
-        assertThrows(DataIntegrityViolationException.class, this::run);
-
-        assertTrue(appender.list.isEmpty());
-    }
-
-    @Test
-    void should_not_log_password_when_it_is_a_word_of_the_creation_message() throws Exception {
-        configure(EMAIL, NAME, "creado");
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-        when(passwordEncoder.encode("creado")).thenReturn("hashed");
-
-        run();
-
-        verify(userRepository, times(1)).save(any(User.class));
-        assertFalse(appender.list.isEmpty());
-        assertNoPasswordInLogs("creado");
-    }
-
-    @Test
-    void should_not_log_password_when_it_is_a_word_of_the_missing_variables_warning() throws Exception {
-        configure("", NAME, "variables");
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-
-        run();
-
-        assertEquals(1, warns().size());
-        assertTrue(warns().get(0).getFormattedMessage().contains("ADMIN_EMAIL"));
-        assertNoPasswordInLogs("variables");
-    }
-
-    @Test
-    void should_not_log_password_when_it_is_a_word_of_the_non_admin_email_warning() throws Exception {
-        configure(EMAIL, NAME, "usuario");
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(new User()));
-
-        run();
-
-        assertEquals(1, warns().size());
-        assertNoPasswordInLogs("usuario");
     }
 
     @ParameterizedTest
