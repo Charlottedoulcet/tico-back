@@ -232,6 +232,40 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void should_throw_not_found_when_user_without_role_reads_ticket_of_another_user() {
+        User roleless = new User();
+        roleless.setId(98L);
+        roleless.setRoles(Set.of());
+
+        when(authService.getAuthenticatedUser()).thenReturn(roleless);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+
+        assertThrows(ResourceNotFoundException.class, () -> ticketService.getTicketById(1L));
+        verify(ticketMapper, never()).toResponseDTO(any());
+    }
+
+    @Test
+    void should_throw_not_found_when_non_admin_with_other_role_reads_ticket_of_another_user() {
+        User other = new User();
+        other.setId(97L);
+        other.setRoles(Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(other);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+
+        assertThrows(ResourceNotFoundException.class, () -> ticketService.getTicketById(1L));
+    }
+
+    @Test
+    void should_return_ticket_when_admin_who_is_not_creator_reads_it() {
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        assertNotNull(ticketService.getTicketById(1L));
+    }
+
+    @Test
     void whenAssignLabel_thenLabelIsAssigned() {
         Label label = new Label();
         label.setId(1L);

@@ -147,6 +147,36 @@ class UserServiceImplTest {
     }
 
     @Test
+    void should_throw_bad_request_and_not_save_when_create_user_has_empty_roles() {
+        AdminCreateUserRequest noRoles = new AdminCreateUserRequest("Ana García", "ana@tico.com", Set.of());
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> userService.createUser(noRoles));
+
+        assertTrue(ex.getMessage().contains("Se requiere al menos un rol"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void should_throw_bad_request_and_not_save_when_update_user_has_empty_roles() {
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of());
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> userService.updateUser(1L, dto));
+
+        assertTrue(ex.getMessage().contains("Se requiere al menos un rol"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void should_throw_bad_request_and_not_save_when_update_user_has_null_roles() {
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", null);
+
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> userService.updateUser(1L, dto));
+
+        assertTrue(ex.getMessage().contains("Se requiere al menos un rol"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void updateUser_whenDegradingLastAdmin_throwsConflictException() {
         User currentAdmin = new User();
         currentAdmin.setId(2L);

@@ -38,8 +38,7 @@ public class TicketMessageServiceImpl implements TicketMessageService {
         User currentUser = authService.getAuthenticatedUser();
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-        if (currentUser.getRoles().contains(UserRole.EMPLOYEE)
-                && !ticket.getCreatedBy().getId().equals(currentUser.getId())) {
+        if (!isAdminOrCreator(currentUser, ticket)) {
             throw new ForbiddenActionException("No tienes acceso a los mensajes de este ticket");
         }
         return ticketMessageRepository.findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, pageable)
@@ -89,11 +88,15 @@ public class TicketMessageServiceImpl implements TicketMessageService {
         return ticketMessageMapper.toResponseDTO(saved);
     }
 
+    private boolean isAdminOrCreator(User user, Ticket ticket) {
+        return user.getRoles().contains(UserRole.ADMIN)
+                || ticket.getCreatedBy().getId().equals(user.getId());
+    }
+
     private Ticket loadTicketForAuthorizedUser(Long ticketId, User currentUser) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-        if (currentUser.getRoles().contains(UserRole.EMPLOYEE)
-                && !ticket.getCreatedBy().getId().equals(currentUser.getId())) {
+        if (!isAdminOrCreator(currentUser, ticket)) {
             throw new ForbiddenActionException("Solo el creador del ticket puede responder en él");
         }
         if (currentUser.getRoles().contains(UserRole.ADMIN)
