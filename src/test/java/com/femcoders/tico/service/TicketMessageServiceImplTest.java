@@ -187,7 +187,7 @@ class TicketMessageServiceImplTest {
     class CreateMessage {
 
         @Test
-        void assignedAdminReplies_publishesEmailEventAndNotifiesCreator() {
+        void should_publish_email_event_and_notify_creator_when_assigned_admin_replies() {
             when(authService.getAuthenticatedUser()).thenReturn(admin);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
@@ -226,7 +226,7 @@ class TicketMessageServiceImplTest {
         }
 
         @Test
-        void employeeCreatorRepliesWithAssignedAdmin_notifiesAssignedAdmin() {
+        void should_notify_assigned_admin_when_creator_replies_on_ticket_with_assigned_admin() {
             when(authService.getAuthenticatedUser()).thenReturn(employee);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
