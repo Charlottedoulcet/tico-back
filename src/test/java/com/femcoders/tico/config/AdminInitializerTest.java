@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -144,6 +145,43 @@ class AdminInitializerTest {
         verify(userRepository, never()).save(any());
         assertEquals(1, warns().size());
         assertEquals(Set.of(UserRole.EMPLOYEE), employee.getRoles());
+        assertNoPasswordInLogs(PASSWORD);
+    }
+
+    @Test
+    void should_not_log_password_when_it_equals_email_on_creation() throws Exception {
+        configure(EMAIL, NAME, EMAIL);
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
+        when(passwordEncoder.encode(EMAIL)).thenReturn("hashed");
+
+        run();
+
+        verify(userRepository, times(1)).save(any(User.class));
+        assertNoPasswordInLogs(EMAIL);
+    }
+
+    @Test
+    void should_not_log_password_when_it_equals_email_and_email_belongs_to_non_admin() throws Exception {
+        configure(EMAIL, NAME, EMAIL);
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(new User()));
+
+        run();
+
+        verify(userRepository, never()).save(any());
+        assertEquals(1, warns().size());
+        assertNoPasswordInLogs(EMAIL);
+    }
+
+    @Test
+    void should_not_throw_when_another_instance_creates_same_admin_first() throws Exception {
+        configure(EMAIL, NAME, PASSWORD);
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
+        when(passwordEncoder.encode(PASSWORD)).thenReturn("hashed");
+        when(userRepository.save(any(User.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
+
+        assertDoesNotThrow(this::run);
+
         assertNoPasswordInLogs(PASSWORD);
     }
 

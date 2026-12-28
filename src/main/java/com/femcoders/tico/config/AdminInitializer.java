@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -58,7 +59,7 @@ public class AdminInitializer implements ApplicationRunner {
 
     String email = adminEmail.trim();
     if (userRepository.findByEmail(email).isPresent()) {
-      log.warn("[AdminInitializer] No se crea el admin inicial: el email {} ya pertenece a un usuario no admin", email);
+      log.warn("[AdminInitializer] No se crea el admin inicial: el email configurado ya pertenece a un usuario no admin");
       return;
     }
 
@@ -68,8 +69,14 @@ public class AdminInitializer implements ApplicationRunner {
     admin.setPasswordHash(passwordEncoder.encode(adminPassword));
     admin.getRoles().add(UserRole.ADMIN);
     admin.setIsActive(true);
-    userRepository.save(admin);
-    log.info("[AdminInitializer] Admin inicial creado: {}", email);
+    try {
+      userRepository.save(admin);
+    } catch (DataIntegrityViolationException e) {
+      // Another instance created the same account first (unique email): nothing left to do.
+      log.warn("[AdminInitializer] No se crea el admin inicial: otra instancia lo creo antes");
+      return;
+    }
+    log.info("[AdminInitializer] Admin inicial creado");
   }
 
   private static boolean isBlank(String value) {
