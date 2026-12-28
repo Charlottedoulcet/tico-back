@@ -92,6 +92,7 @@ La API es consumida por un frontend React ([ver README Frontend](../tico_frontEn
 src/main/java/com/femcoders/tico/
 │
 ├── config/
+│   ├── AdminInitializer.java             → Crea el primer admin al arrancar si no hay ninguno
 │   ├── CorsConfig.java                   → CORS (permite localhost:5173)
 │   └── OpenApiConfig.java                → Configuración Swagger
 │
@@ -290,6 +291,9 @@ DB_PASSWORD=tu_contraseña_postgres
 JWT_SECRET=una_clave_aleatoria_de_al_menos_32_caracteres
 MAIL_USERNAME=tu_email@gmail.com
 MAIL_PASSWORD=tu_contraseña_de_aplicacion_gmail
+ADMIN_EMAIL=admin@tu-dominio.com
+ADMIN_NAME=Admin
+ADMIN_PASSWORD=una_contraseña_segura
 ```
 
 4. **Iniciar la aplicación**
@@ -370,6 +374,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
    | --- | --- |
    | `DB_URL` | Página de la base de datos `tico-db` → *Internal Database URL*. Cambia el prefijo `postgres://` por `jdbc:postgresql://` (deja host, puerto y nombre de BD tal cual, sin usuario/contraseña en la URL) |
    | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (p.ej. una contraseña de aplicación de Gmail) |
+   | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | Datos del primer admin; solo se crea si la base de datos no tiene ningún admin |
    | `MAIL_FROM` | Email remitente de las notificaciones |
    | `FRONTEND_URL` y `CORS_ALLOWED_ORIGINS` | URL pública que Render asigna a `tico-frontend`, p.ej. `https://tico-frontend.onrender.com` |
    | `VITE_API_URL` (en el servicio `tico-frontend`) | URL pública que Render asigna a `tico-backend`, p.ej. `https://tico-backend.onrender.com` |
