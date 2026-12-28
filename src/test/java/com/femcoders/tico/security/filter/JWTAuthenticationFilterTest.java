@@ -3,7 +3,9 @@ package com.femcoders.tico.security.filter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -93,6 +95,7 @@ class JWTAuthenticationFilterTest {
         user.setRoles(Set.of(UserRole.EMPLOYEE));
         user.setPasswordHash("hash");
         user.setIsActive(true);
+        user.setSessionVersion(4);
         return user;
     }
 
@@ -157,11 +160,12 @@ class JWTAuthenticationFilterTest {
             Authentication authentication = new UsernamePasswordAuthenticationToken(
                     userDetail, "hash", userDetail.getAuthorities());
 
-            when(jwtTokenService.createToken(anyString(), anyLong(), anySet()))
+            when(jwtTokenService.createToken(anyString(), anyLong(), anySet(), anyInt()))
                     .thenReturn("generated.jwt.token");
 
             filter.successfulAuthentication(request, response, chain, authentication);
 
+            verify(jwtTokenService).createToken(eq("ana@test.com"), eq(1L), anySet(), eq(4));
             assertThat(response.getHeader("Authorization")).isEqualTo("Bearer generated.jwt.token");
             assertThat(response.getContentType()).startsWith("application/json");
             String body = response.getContentAsString();
@@ -196,7 +200,7 @@ class JWTAuthenticationFilterTest {
             org.mockito.Mockito.lenient().doReturn(
                     new UsernamePasswordAuthenticationToken(userDetail, "hash", userDetail.getAuthorities()))
                     .when(authenticationManager).authenticate(any());
-            org.mockito.Mockito.lenient().when(jwtTokenService.createToken(anyString(), anyLong(), anySet()))
+            org.mockito.Mockito.lenient().when(jwtTokenService.createToken(anyString(), anyLong(), anySet(), anyInt()))
                     .thenReturn("jwt");
         }
 

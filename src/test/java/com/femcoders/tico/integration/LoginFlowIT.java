@@ -3,7 +3,18 @@ package com.femcoders.tico.integration;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.repository.UserRepository;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
+import com.femcoders.tico.entity.ActivationToken;
+import com.femcoders.tico.enums.TokenType;
+import com.femcoders.tico.repository.ActivationTokenRepository;
+import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
+import java.util.Date;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -153,6 +164,147 @@ class LoginFlowIT {
             login("limit4@test.com", "bad-pass", "10.0.0.4").andExpect(status().isUnauthorized());
         }
         login("limit4@test.com", "Password1!", "10.0.0.4").andExpect(status().isOk());
+    }
+
+    // ── Session checks on each request ───────────────────────────────────────
+
+    @Autowired
+    private ActivationTokenRepository tokenRepository;
+    @Autowired
+    private EntityManager entityManager;
+    @Value("${JWT_SECRET}")
+    private String jwtSecret;
+
+    private String loginToken(String email, String password) throws Exception {
+        return login(email, password, "10.1.0." + Math.abs(email.hashCode() % 200))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getHeader("Authorization");
+    }
+
+    private ResultActions get(String path, String bearer) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.get(path).header("Authorization", bearer));
+    }
+
+    @Test
+    void should_accept_token_when_user_active_and_version_same() throws Exception {
+        saveActiveUser("s1@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s1@test.com", "Password1!");
+
+        get("/api/notifications", bearer).andExpect(status().isOk());
+    }
+
+    @Test
+    void should_return_401_when_user_deactivated_after_login() throws Exception {
+        User user = saveActiveUser("s2@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s2@test.com", "Password1!");
+
+        user.setDeactivated(true);
+        userRepository.saveAndFlush(user);
+
+        get("/api/notifications", bearer).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void should_return_401_when_user_is_not_active_after_login() throws Exception {
+        User user = saveActiveUser("s3@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s3@test.com", "Password1!");
+
+        user.setIsActive(false);
+        userRepository.saveAndFlush(user);
+
+        get("/api/notifications", bearer).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void should_return_401_when_user_deleted_after_login() throws Exception {
+        User user = saveActiveUser("s4@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s4@test.com", "Password1!");
+
+        userRepository.delete(user);
+        userRepository.flush();
+
+        get("/api/notifications", bearer).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void should_return_403_on_admin_endpoint_and_200_on_open_endpoint_when_admin_role_removed() throws Exception {
+        User user = saveActiveUser("s5@test.com", "Password1!", UserRole.ADMIN);
+        String bearer = loginToken("s5@test.com", "Password1!");
+        get("/api/users", bearer).andExpect(status().isOk());
+
+        user.getRoles().clear();
+        user.getRoles().add(UserRole.EMPLOYEE);
+        userRepository.saveAndFlush(user);
+
+        get("/api/users", bearer).andExpect(status().isForbidden());
+        get("/api/notifications", bearer).andExpect(status().isOk());
+    }
+
+    @Test
+    void should_grant_new_role_on_next_request_when_role_added_after_login() throws Exception {
+        User user = saveActiveUser("s6@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s6@test.com", "Password1!");
+        get("/api/users", bearer).andExpect(status().isForbidden());
+
+        user.getRoles().add(UserRole.ADMIN);
+        userRepository.saveAndFlush(user);
+
+        get("/api/users", bearer).andExpect(status().isOk());
+    }
+
+    @Test
+    void should_return_401_for_old_token_and_accept_new_login_when_password_reset_confirmed() throws Exception {
+        User user = saveActiveUser("s7@test.com", "Password1!", UserRole.EMPLOYEE);
+        String oldBearer = loginToken("s7@test.com", "Password1!");
+
+        saveResetToken(user, "ABC123");
+        mockMvc.perform(post("/api/auth/password/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"s7@test.com\",\"code\":\"ABC123\","
+                        + "\"password\":\"NewPassword1!\",\"confirmPassword\":\"NewPassword1!\"}"))
+                .andExpect(status().is2xxSuccessful());
+        entityManager.flush();
+        entityManager.clear();
+
+        get("/api/notifications", oldBearer).andExpect(status().isUnauthorized());
+        String newBearer = loginToken("s7@test.com", "NewPassword1!");
+        get("/api/notifications", newBearer).andExpect(status().isOk());
+    }
+
+    @Test
+    void should_keep_old_token_valid_when_password_reset_fails() throws Exception {
+        User user = saveActiveUser("s8@test.com", "Password1!", UserRole.EMPLOYEE);
+        String bearer = loginToken("s8@test.com", "Password1!");
+
+        saveResetToken(user, "ABC123");
+        mockMvc.perform(post("/api/auth/password/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"s8@test.com\",\"code\":\"WRONG1\","
+                        + "\"password\":\"NewPassword1!\",\"confirmPassword\":\"NewPassword1!\"}"))
+                .andExpect(status().isBadRequest());
+
+        get("/api/notifications", bearer).andExpect(status().isOk());
+    }
+
+    @Test
+    void should_return_401_when_token_has_valid_signature_but_no_session_version() throws Exception {
+        saveActiveUser("s9@test.com", "Password1!", UserRole.EMPLOYEE);
+        String token = JWT.create()
+                .withSubject("s9@test.com")
+                .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
+                .withExpiresAt(new Date(System.currentTimeMillis() + 60000))
+                .sign(Algorithm.HMAC256(jwtSecret));
+
+        get("/api/notifications", "Bearer " + token).andExpect(status().isUnauthorized());
+    }
+
+    private void saveResetToken(User user, String code) {
+        ActivationToken token = new ActivationToken();
+        token.setUser(user);
+        token.setCode(code);
+        token.setType(TokenType.RESET);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        tokenRepository.saveAndFlush(token);
     }
 
     private User saveActiveUser(String email, String rawPassword, UserRole role) {

@@ -26,7 +26,7 @@ class JwtTokenServiceTest {
 
     @Test
     void createToken_debeGenerarToken_cuandoDatosCorrectos() {
-        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"));
+        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"), 0);
 
         assertNotNull(token);
         assertFalse(token.isEmpty());
@@ -34,7 +34,7 @@ class JwtTokenServiceTest {
 
     @Test
     void verify_debeDecodificarToken_cuandoTokenValido() {
-        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"));
+        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"), 0);
 
         DecodedJWT decoded = jwtTokenService.verify(token);
 
@@ -44,13 +44,23 @@ class JwtTokenServiceTest {
 
     @Test
     void verify_debeIncluirRoles_enElToken() {
-        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN", "ROLE_EMPLOYEE"));
+        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN", "ROLE_EMPLOYEE"), 0);
 
         DecodedJWT decoded = jwtTokenService.verify(token);
         String[] roles = decoded.getClaim("roles").asArray(String.class);
 
         assertNotNull(roles);
         assertTrue(Set.of(roles).contains("ROLE_ADMIN"));
+    }
+
+    @Test
+    void verify_debeIncluirVersionDeSesion_enElToken() {
+        String token = jwtTokenService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"), 7);
+
+        DecodedJWT decoded = jwtTokenService.verify(token);
+
+        assertFalse(decoded.getClaim("sv").isMissing());
+        assertEquals(7, decoded.getClaim("sv").asInt());
     }
 
     @Test
@@ -64,7 +74,7 @@ class JwtTokenServiceTest {
         ReflectionTestUtils.setField(otroService, "jwtSecret", "otra-secret-key-diferente");
         ReflectionTestUtils.setField(otroService, "jwtExpiration", 3600000L);
 
-        String tokenOtro = otroService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"));
+        String tokenOtro = otroService.createToken("ana@test.com", 1L, Set.of("ROLE_ADMIN"), 0);
 
         assertThrows(Exception.class, () -> jwtTokenService.verify(tokenOtro));
     }
