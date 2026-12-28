@@ -130,6 +130,33 @@ class ActivationTokenRepositoryTest {
         assertEquals(2, result.size());
     }
 
+    @Test
+    void save_newToken_hasZeroFailedAttempts() {
+        ActivationToken token = buildToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(20));
+        em.persist(token);
+        em.flush();
+        em.clear();
+
+        ActivationToken found = em.find(ActivationToken.class, token.getId());
+
+        assertEquals(0, found.getFailedAttempts());
+    }
+
+    @Test
+    void save_updatedFailedAttempts_arePersisted() {
+        ActivationToken token = buildToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(20));
+        em.persist(token);
+        em.flush();
+
+        token.setFailedAttempts(3);
+        tokenRepository.save(token);
+        em.flush();
+        em.clear();
+
+        ActivationToken found = em.find(ActivationToken.class, token.getId());
+        assertEquals(3, found.getFailedAttempts());
+    }
+
     private ActivationToken buildToken(User owner, String code, TokenType type, boolean used, LocalDateTime expiresAt) {
         ActivationToken token = new ActivationToken();
         token.setUser(owner);

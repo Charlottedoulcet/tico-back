@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,6 +32,7 @@ import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
@@ -197,5 +200,90 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+    }
+
+    // ── Intentos fallidos de código ──────────────────────────────────────────
+
+    private ActivationToken resetToken(int failedAttempts) {
+        ActivationToken token = new ActivationToken();
+        token.setUser(mockUser);
+        token.setCode("ABC123");
+        token.setUsed(false);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        token.setFailedAttempts(failedAttempts);
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(token));
+        return token;
+    }
+
+    @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoCodigoIncorrecto() {
+        ActivationToken token = resetToken(0);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "WRONG1", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+    }
+
+    @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoTokenExpirado() {
+        ActivationToken token = resetToken(0);
+        token.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+    }
+
+    @Test
+    void confirmReset_debeCambiarContrasena_cuandoCuatroFallosYCodigoCorrecto() {
+        resetToken(4);
+        when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
+
+        authService.confirmReset(new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123"));
+
+        assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+    }
+
+    @Test
+    void confirmReset_debeLanzarRateLimit_cuandoCincoFallosAunqueCodigoCorrecto() {
+        ActivationToken token = resetToken(5);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        RateLimitException ex = assertThrows(RateLimitException.class, () -> authService.confirmReset(dto));
+
+        assertTrue(ex.getMessage().toLowerCase().contains("espera"));
+        assertTrue(ex.getMessage().toLowerCase().contains("código"));
+        assertEquals("hashedPassword", mockUser.getPasswordHash());
+        assertFalse(token.isUsed());
+        verify(userRepository, never()).save(any());
+    }
+
+    // ── Límite de emails ─────────────────────────────────────────────────────
+
+    @Test
+    void requestReset_debeUsarEmailEnMinusculasComoClave() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
+        lenient().when(userRepository.findByEmail(any())).thenReturn(Optional.of(mockUser));
+
+        assertThrows(RateLimitException.class, () -> authService.requestReset("Ana@Test.com"));
+
+        verify(rateLimiterService).tryConsume("ana@test.com");
+    }
+
+    @Test
+    void requestReset_nuevoTokenEmpiezaConCeroIntentosFallidos() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+
+        authService.requestReset("ana@test.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        assertEquals(0, captor.getValue().getFailedAttempts());
     }
 }

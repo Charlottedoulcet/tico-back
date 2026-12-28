@@ -10,6 +10,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Set;
 
 import jakarta.servlet.FilterChain;
@@ -31,9 +36,11 @@ import org.springframework.security.core.Authentication;
 
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.CustomAuthenticationManager;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.security.UserDetail;
+import com.femcoders.tico.service.RateLimiterService;
 
 @ExtendWith(MockitoExtension.class)
 class JWTAuthenticationFilterTest {
@@ -46,10 +53,36 @@ class JWTAuthenticationFilterTest {
     private FilterChain chain;
 
     private JWTAuthenticationFilter filter;
+    private MutableClock clock;
+
+    private static class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-01-01T10:00:00Z");
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
 
     @BeforeEach
     void setUp() {
-        filter = new JWTAuthenticationFilter(authenticationManager, jwtTokenService);
+        clock = new MutableClock();
+        filter = new JWTAuthenticationFilter(authenticationManager, jwtTokenService,
+                new RateLimiterService(clock), new ExceptionResponseBuilder());
     }
 
     private User buildUser() {
@@ -134,6 +167,111 @@ class JWTAuthenticationFilterTest {
             String body = response.getContentAsString();
             assertThat(body).contains("ana@test.com");
             assertThat(body).contains("Ana");
+        }
+    }
+
+    @Nested
+    class LoginRateLimit {
+
+        private MockHttpServletRequest loginRequest(String email, String ip) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
+            request.setRemoteAddr(ip);
+            request.setContent(("{\"email\":\"" + email + "\",\"password\":\"secret\"}").getBytes());
+            return request;
+        }
+
+        private MockHttpServletResponse login(String email, String ip) throws Exception {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(loginRequest(email, ip), response, chain);
+            return response;
+        }
+
+        private void stubWrongPassword() {
+            org.mockito.Mockito.lenient().doThrow(new BadCredentialsException("La contraseña es incorrecta"))
+                    .when(authenticationManager).authenticate(any());
+        }
+
+        private void stubCorrectPassword() {
+            UserDetail userDetail = new UserDetail(buildUser());
+            org.mockito.Mockito.lenient().doReturn(
+                    new UsernamePasswordAuthenticationToken(userDetail, "hash", userDetail.getAuthorities()))
+                    .when(authenticationManager).authenticate(any());
+            org.mockito.Mockito.lenient().when(jwtTokenService.createToken(anyString(), anyLong(), anySet()))
+                    .thenReturn("jwt");
+        }
+
+        private void failFiveTimes(String email, String ip) throws Exception {
+            stubWrongPassword();
+            for (int i = 0; i < 5; i++) {
+                assertThat(login(email, ip).getStatus()).isEqualTo(401);
+            }
+        }
+
+        @Test
+        void sixthAttempt_returns429JsonWithSpanishWaitMessage() throws Exception {
+            failFiveTimes("ana@test.com", "1.1.1.1");
+
+            MockHttpServletResponse response = login("ana@test.com", "1.1.1.1");
+
+            assertThat(response.getStatus()).isEqualTo(429);
+            assertThat(response.getContentType()).startsWith("application/json");
+            var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsString());
+            assertThat(body.get("status").asInt()).isEqualTo(429);
+            assertThat(body.get("mensaje").asText()).contains("Espera 15 minutos");
+        }
+
+        @Test
+        void whileBlocked_correctPasswordIsAlsoRefused() throws Exception {
+            failFiveTimes("ana@test.com", "1.1.1.1");
+            stubCorrectPassword();
+
+            MockHttpServletResponse response = login("ana@test.com", "1.1.1.1");
+
+            assertThat(response.getStatus()).isEqualTo(429);
+            assertThat(response.getHeader("Authorization")).isNull();
+        }
+
+        @Test
+        void emailIsCaseInsensitive_whenCountingFailures() throws Exception {
+            failFiveTimes("ana@test.com", "1.1.1.1");
+
+            assertThat(login("ANA@Test.com", "1.1.1.1").getStatus()).isEqualTo(429);
+        }
+
+        @Test
+        void otherEmailOrOtherIp_isNotBlocked() throws Exception {
+            failFiveTimes("ana@test.com", "1.1.1.1");
+
+            assertThat(login("otra@test.com", "1.1.1.1").getStatus()).isEqualTo(401);
+            assertThat(login("ana@test.com", "2.2.2.2").getStatus()).isEqualTo(401);
+        }
+
+        @Test
+        void afterFifteenMinutes_correctPasswordSucceeds() throws Exception {
+            failFiveTimes("ana@test.com", "1.1.1.1");
+            clock.advance(Duration.ofMinutes(15).plusSeconds(1));
+            stubCorrectPassword();
+
+            MockHttpServletResponse response = login("ana@test.com", "1.1.1.1");
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.getHeader("Authorization")).isEqualTo("Bearer jwt");
+        }
+
+        @Test
+        void successfulLoginBeforeFifthFailure_resetsTheCount() throws Exception {
+            stubWrongPassword();
+            for (int i = 0; i < 4; i++) {
+                login("ana@test.com", "1.1.1.1");
+            }
+            stubCorrectPassword();
+            assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(200);
+
+            stubWrongPassword();
+            for (int i = 0; i < 5; i++) {
+                assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(401);
+            }
+            assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(429);
         }
     }
 }

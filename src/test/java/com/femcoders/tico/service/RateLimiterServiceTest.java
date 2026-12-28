@@ -1,5 +1,11 @@
 package com.femcoders.tico.service;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,5 +82,105 @@ class RateLimiterServiceTest {
 
         assertTrue(rateLimiterService.tryConsume(key));
         assertFalse(rateLimiterService.tryConsume(key));
+    }
+
+    // ── Bloqueo de login (5 fallos -> 15 min) ────────────────────────────────
+
+    private static class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-01-01T10:00:00Z");
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    private void fail(RateLimiterService service, String key, int times) {
+        for (int i = 0; i < times; i++) {
+            service.recordFailure(key);
+        }
+    }
+
+    @Test
+    void isBlocked_ShouldReturnFalse_WhenFourFailures() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+
+        fail(service, key, 4);
+
+        assertFalse(service.isBlocked(key));
+    }
+
+    @Test
+    void isBlocked_ShouldReturnTrue_WhenFiveFailures() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+
+        fail(service, key, 5);
+
+        assertTrue(service.isBlocked(key));
+    }
+
+    @Test
+    void isBlocked_ShouldNotAffectOtherKeys_WhenOneKeyIsBlocked() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+
+        fail(service, "ana@test.com|1.1.1.1", 5);
+
+        assertFalse(service.isBlocked("otra@test.com|1.1.1.1"));
+        assertFalse(service.isBlocked("ana@test.com|2.2.2.2"));
+    }
+
+    @Test
+    void isBlocked_ShouldStayTrueUntilFifteenMinutesPass_ThenReturnFalse() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        String key = "ana@test.com|1.1.1.1";
+        fail(service, key, 5);
+
+        clock.advance(Duration.ofMinutes(14).plusSeconds(59));
+        assertTrue(service.isBlocked(key));
+
+        clock.advance(Duration.ofSeconds(2));
+        assertFalse(service.isBlocked(key));
+    }
+
+    @Test
+    void isBlocked_ShouldStartFromZeroFailures_AfterBlockExpires() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        String key = "ana@test.com|1.1.1.1";
+        fail(service, key, 5);
+        clock.advance(Duration.ofMinutes(16));
+
+        fail(service, key, 4);
+
+        assertFalse(service.isBlocked(key));
+    }
+
+    @Test
+    void reset_ShouldClearFailureCount() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+        fail(service, key, 4);
+
+        service.reset(key);
+        fail(service, key, 4);
+
+        assertFalse(service.isBlocked(key));
     }
 }
