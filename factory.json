@@ -15,9 +15,17 @@
   ],
   "database": true,
   "env": {
-    "SPRING_DATASOURCE_URL": "jdbc:postgresql://{db_host}:{db_port}/{db}",
-    "SPRING_DATASOURCE_USERNAME": "{db_user}",
-    "SPRING_DATASOURCE_PASSWORD": "{db_password}"
+    "DB_URL": "jdbc:postgresql://{db_host}:{db_port}/{db}",
+    "DB_USERNAME": "{db_user}",
+    "DB_PASSWORD": "{db_password}",
+    "JWT_SECRET": "fake-local-factory-secret-never-use-in-production-0000",
+    "JWT_EXPIRATION": "86400000",
+    "MAIL_HOST": "localhost",
+    "MAIL_PORT": "1",
+    "MAIL_USERNAME": "fake-user",
+    "MAIL_PASSWORD": "fake-password",
+    "MAIL_FROM": "noreply@example.invalid",
+    "FRONTEND_URL": "http://localhost:5173"
   },
   "protected": []
 }
