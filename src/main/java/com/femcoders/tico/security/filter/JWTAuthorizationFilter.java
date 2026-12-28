@@ -1,20 +1,25 @@
 package com.femcoders.tico.security.filter;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Objects;
+import java.util.Optional;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 
 import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
+import com.femcoders.tico.entity.User;
+import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
+import com.femcoders.tico.security.UserDetail;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -23,11 +28,16 @@ import jakarta.servlet.http.HttpServletResponse;
 
 public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
-  private final JwtTokenService jwtTokenService;
+  private static final String INVALID_TOKEN_MESSAGE = "Token no válido o expirado";
 
-  public JWTAuthorizationFilter(AuthenticationManager authenticationManager, JwtTokenService jwtTokenService) {
+  private final JwtTokenService jwtTokenService;
+  private final UserRepository userRepository;
+
+  public JWTAuthorizationFilter(AuthenticationManager authenticationManager, JwtTokenService jwtTokenService,
+      UserRepository userRepository) {
     super(authenticationManager);
     this.jwtTokenService = jwtTokenService;
+    this.userRepository = userRepository;
   }
 
   @Override
@@ -48,10 +58,21 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
       String username = decodedJWT.getSubject();
 
-      List<GrantedAuthority> authorities = decodedJWT.getClaim("roles").asList(String.class)
-          .stream()
-          .map(SimpleGrantedAuthority::new)
-          .collect(Collectors.toList());
+      Optional<User> found = userRepository.findByEmail(username);
+      Claim sv = decodedJWT.getClaim("sv");
+      if (found.isEmpty() || sv.isMissing() || sv.isNull()) {
+        SecurityContextHolder.clearContext();
+        response.sendError(HttpServletResponse.SC_UNAUTHORIZED, INVALID_TOKEN_MESSAGE);
+        return;
+      }
+      UserDetail userDetail = new UserDetail(found.get());
+      if (!userDetail.isEnabled() || !Objects.equals(sv.asInt(), found.get().getSessionVersion())) {
+        SecurityContextHolder.clearContext();
+        response.sendError(HttpServletResponse.SC_UNAUTHORIZED, INVALID_TOKEN_MESSAGE);
+        return;
+      }
+
+      List<GrantedAuthority> authorities = new ArrayList<>(userDetail.getAuthorities());
 
       Authentication authentication = new UsernamePasswordAuthenticationToken(username, null, authorities);
 
@@ -60,7 +81,8 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
       chain.doFilter(request, response);
 
     } catch (JWTVerificationException e) {
-      response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Token no válido o expirado");
+      SecurityContextHolder.clearContext();
+      response.sendError(HttpServletResponse.SC_UNAUTHORIZED, INVALID_TOKEN_MESSAGE);
     }
   }
 }

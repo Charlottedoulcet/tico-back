@@ -136,7 +136,8 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     String token = jwtTokenService.createToken(
         userDetail.getUsername(),
         userDetail.getUser().getId(),
-        roles);
+        roles,
+        userDetail.getUser().getSessionVersion());
 
     AuthResponse authResponse = new AuthResponse(
         userDetail.getUser().getId(),

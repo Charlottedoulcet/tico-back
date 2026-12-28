@@ -50,7 +50,7 @@ class UserCreationFlowIT {
     void createUser_asAdmin_withValidData_returns201AndUserSavedInactive() throws Exception {
         User admin = saveUser("admin@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         AdminCreateUserRequest dto = new AdminCreateUserRequest(
                 "Ana García", "ana.garcia@empresa.com", Set.of(UserRole.EMPLOYEE));
@@ -79,7 +79,7 @@ class UserCreationFlowIT {
     void createUser_asEmployee_returns403() throws Exception {
         User employee = saveUser("employee@test.com", UserRole.EMPLOYEE);
         String token = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
 
         AdminCreateUserRequest dto = new AdminCreateUserRequest(
                 "Carlos López", "carlos@empresa.com", Set.of(UserRole.EMPLOYEE));
@@ -106,7 +106,7 @@ class UserCreationFlowIT {
     void createUser_withInvalidEmail_returns400() throws Exception {
         User admin = saveUser("admin2@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         AdminCreateUserRequest dto = new AdminCreateUserRequest(
                 "Pedro Ruiz", "no-es-un-email", Set.of(UserRole.EMPLOYEE));
@@ -122,7 +122,7 @@ class UserCreationFlowIT {
     void createUser_withBlankName_returns400() throws Exception {
         User admin = saveUser("admin3@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         AdminCreateUserRequest dto = new AdminCreateUserRequest(
                 "", "valido@empresa.com", Set.of(UserRole.EMPLOYEE));
@@ -138,7 +138,7 @@ class UserCreationFlowIT {
     void createUser_withEmptyRoles_returns400() throws Exception {
         User admin = saveUser("admin4@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         AdminCreateUserRequest dto = new AdminCreateUserRequest(
                 "María Sánchez", "maria@empresa.com", Set.of());

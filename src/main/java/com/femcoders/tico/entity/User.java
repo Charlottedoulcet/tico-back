@@ -58,6 +58,9 @@ public class User {
     @Column(name = "deactivated", nullable = false)
     private Boolean deactivated = false;
 
+    @Column(name = "session_version", nullable = false)
+    private Integer sessionVersion = 0;
+
     @CreationTimestamp
     @Column(updatable = false, nullable = false)
     private LocalDateTime createdAt;

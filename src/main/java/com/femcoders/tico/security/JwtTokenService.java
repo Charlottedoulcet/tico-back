@@ -19,11 +19,12 @@ public class JwtTokenService {
   @Value("${JWT_EXPIRATION}")
   private long jwtExpiration;
 
-  public String createToken(String email, Long userId, Set<String> roles) {
+  public String createToken(String email, Long userId, Set<String> roles, Integer sessionVersion) {
     return JWT.create()
         .withSubject(email)
         .withClaim("userId", userId)
         .withArrayClaim("roles", roles.toArray(new String[0]))
+        .withClaim("sv", sessionVersion)
         .withExpiresAt(new Date(System.currentTimeMillis() + jwtExpiration))
         .sign(Algorithm.HMAC256(jwtSecret));
   }
