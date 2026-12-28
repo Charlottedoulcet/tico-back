@@ -184,6 +184,70 @@ class TicketMessageServiceImplTest {
     }
 
     @Nested
+    class DenyWithoutAdminOrCreator {
+
+        private User roleless() {
+            User u = new User();
+            u.setId(50L);
+            u.setName("No Role");
+            u.setEmail("norole@test.com");
+            u.setRoles(Set.of());
+            return u;
+        }
+
+        @Test
+        void should_throw_forbidden_and_return_nothing_when_user_without_role_reads_messages() {
+            when(authService.getAuthenticatedUser()).thenReturn(roleless());
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.getMessagesByTicketId(10L, pageable))
+                    .isInstanceOf(ForbiddenActionException.class)
+                    .hasMessageContaining("No tienes acceso");
+
+            verify(ticketMessageRepository, never())
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(any(), any());
+        }
+
+        @Test
+        void should_throw_forbidden_and_save_nothing_when_user_without_role_posts_message() {
+            when(authService.getAuthenticatedUser()).thenReturn(roleless());
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.createMessage(10L, request))
+                    .isInstanceOf(ForbiddenActionException.class)
+                    .hasMessageContaining("Solo el creador del ticket");
+
+            verify(ticketMessageRepository, never()).save(any());
+            verify(eventPublisher, never()).publishEvent(any());
+            verify(notificationService, never()).create(any(), any(), any(), any());
+        }
+
+        @Test
+        void should_throw_forbidden_when_user_with_other_role_reads_messages_of_another_user() {
+            User other = roleless();
+            other.setRoles(Set.of(UserRole.EMPLOYEE));
+            ticket.setCreatedBy(otherEmployee);
+            when(authService.getAuthenticatedUser()).thenReturn(other);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.getMessagesByTicketId(10L, pageable))
+                    .isInstanceOf(ForbiddenActionException.class);
+        }
+
+        @Test
+        void should_return_messages_when_admin_who_is_not_creator_reads_them() {
+            when(authService.getAuthenticatedUser()).thenReturn(otherAdmin);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageRepository
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(10L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(message)));
+            when(ticketMessageMapper.toResponseDTO(message)).thenReturn(response);
+
+            assertThat(service.getMessagesByTicketId(10L, pageable).getContent()).containsExactly(response);
+        }
+    }
+
+    @Nested
     class CreateMessage {
 
         @Test

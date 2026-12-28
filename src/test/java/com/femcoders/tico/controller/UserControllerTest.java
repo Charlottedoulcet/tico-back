@@ -130,6 +130,32 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    void should_return_400_naming_missing_role_when_update_roles_is_empty() throws Exception {
+        mockMvc.perform(put("/api/users/1")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Ana García\",\"email\":\"ana@tico.com\",\"roles\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("Se requiere al menos un rol")));
+
+        org.mockito.Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void should_return_400_when_update_roles_is_null() throws Exception {
+        mockMvc.perform(put("/api/users/1")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Ana García\",\"email\":\"ana@tico.com\",\"roles\":null}"))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verifyNoInteractions(userService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
     void toggleUserActive_whenValidRequest_returns200() throws Exception {
         when(userService.toggleUserActive(any(), any())).thenReturn(mockResponse);
 

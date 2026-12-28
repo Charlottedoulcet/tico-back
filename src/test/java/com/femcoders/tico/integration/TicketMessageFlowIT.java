@@ -33,6 +33,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -207,6 +208,37 @@ class TicketMessageFlowIT {
 
         assertEquals(before + 1,
                 ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(admin.getId()).size());
+    }
+
+    @Test
+    void should_deny_read_and_post_when_user_has_no_role() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        User roleless = new User();
+        roleless.setName("No Role");
+        roleless.setEmail("norole@test.com");
+        roleless.setPasswordHash("hashed_temp");
+        roleless.setIsActive(true);
+        roleless = userRepository.save(roleless);
+        String rolelessToken = jwtTokenService.createToken(
+                roleless.getEmail(), roleless.getId(), Set.of());
+        long before = ticketMessageRepository
+                .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, Pageable.unpaged())
+                .getTotalElements();
+
+        mockMvc.perform(get("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + rolelessToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + rolelessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Sin rol intentando escribir.", null)))
+                .andExpect(status().isForbidden());
+
+        ticketMessageRepository.flush();
+        assertEquals(before, ticketMessageRepository
+                .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, Pageable.unpaged())
+                .getTotalElements());
     }
 
     private String body(Long ticketId, String content, Long recipientId) throws Exception {
