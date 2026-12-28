@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.lenient;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import static org.mockito.Mockito.never;
@@ -62,6 +64,7 @@ class AuthServiceImplTest {
         mockUser.setPasswordHash("hashedPassword");
 
         SecurityContextHolder.setContext(securityContext);
+        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request|"))).thenReturn(true);
     }
 
     @Test
@@ -121,7 +124,7 @@ class AuthServiceImplTest {
         when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
-        verify(rateLimiterService, never()).tryConsume(any());
+        verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
     }
 
     @Test
@@ -130,7 +133,7 @@ class AuthServiceImplTest {
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
-        verify(rateLimiterService, never()).tryConsume(any());
+        verify(rateLimiterService, never()).tryConsume("ana@test.com");
     }
 
 
@@ -299,5 +302,16 @@ class AuthServiceImplTest {
         org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
         verify(tokenRepository).save(captor.capture());
         assertEquals(0, captor.getValue().getFailedAttempts());
+    }
+
+    @Test
+    void requestReset_debeLimitarAntesDeBuscarUsuario_conCuotaPropia() {
+        when(rateLimiterService.tryConsume("reset-request|ghost@test.com")).thenReturn(false);
+
+        assertThrows(RateLimitException.class, () -> authService.requestReset("Ghost@Test.com"));
+
+        verify(userRepository, never()).findByEmail(any());
+        verify(rateLimiterService, never()).tryConsume("ghost@test.com");
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 }

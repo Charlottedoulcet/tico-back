@@ -29,6 +29,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
   private static final String LOGIN_KEY_ATTRIBUTE = "loginAttemptKey";
   private static final int MAX_EMAIL_LENGTH = 254;
+  private static final String BLOCKED_MESSAGE = "Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo";
 
   private static class LoginBlockedException extends AuthenticationException {
     LoginBlockedException(String message) {
@@ -63,8 +64,13 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
       if (email.length() > MAX_EMAIL_LENGTH) {
         throw new BadCredentialsException("Credenciales incorrectas");
       }
+      String ip = request.getRemoteAddr();
+      if (!rateLimiterService.tryAcquireIpAttempt(ip)) {
+        throw new LoginBlockedException(BLOCKED_MESSAGE);
+      }
       if (!rateLimiterService.tryAcquireLoginAttempt(key)) {
-        throw new LoginBlockedException("Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo");
+        rateLimiterService.releaseIpAttempt(ip);
+        throw new LoginBlockedException(BLOCKED_MESSAGE);
       }
       request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
 
@@ -78,6 +84,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         throw e;
       } catch (RuntimeException e) {
         rateLimiterService.release(key);
+        rateLimiterService.releaseIpAttempt(ip);
         throw e;
       }
 
@@ -101,6 +108,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
     if (key != null) {
       rateLimiterService.recordFailure((String) key);
+      rateLimiterService.recordIpFailure(request.getRemoteAddr());
     }
     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, failed.getMessage());
   }
@@ -112,6 +120,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
     if (key != null) {
       rateLimiterService.reset((String) key);
+      rateLimiterService.releaseIpAttempt(request.getRemoteAddr());
     }
 
     UserDetail userDetail = (UserDetail) authentication.getPrincipal();

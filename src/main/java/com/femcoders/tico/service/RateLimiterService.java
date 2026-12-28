@@ -16,7 +16,9 @@ import io.github.bucket4j.Bucket;
 public class RateLimiterService {
 
   private static final int MAX_LOGIN_FAILURES = 5;
+  private static final int MAX_IP_LOGIN_FAILURES = 20;
   private static final int MAX_LOGIN_KEYS = 10_000;
+  private static final String IP_KEY_PREFIX = "ip:";
   private static final Duration LOGIN_WINDOW = Duration.ofMinutes(15);
 
   /**
@@ -59,11 +61,29 @@ public class RateLimiterService {
    * {@link #recordFailure}, {@link #reset} or {@link #release}.
    */
   public boolean tryAcquireLoginAttempt(String key) {
+    return tryAcquire(key, MAX_LOGIN_FAILURES);
+  }
+
+  /** Same as {@link #tryAcquireLoginAttempt} but for all emails of one client IP (20 failures). */
+  public boolean tryAcquireIpAttempt(String ip) {
+    return tryAcquire(IP_KEY_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
+  }
+
+  public void recordIpFailure(String ip) {
+    recordFailure(IP_KEY_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
+  }
+
+  /** Ends an IP attempt without touching its failures (a success on one account must not clear them). */
+  public void releaseIpAttempt(String ip) {
+    release(IP_KEY_PREFIX + ip);
+  }
+
+  private boolean tryAcquire(String key, int maxFailures) {
     Instant now = clock.instant();
     boolean[] admitted = { false };
     loginStates.compute(key, (k, state) -> {
       LoginState current = current(state, now);
-      if (current.blockedUntil() != null || current.failures().size() + current.inFlight() >= MAX_LOGIN_FAILURES) {
+      if (current.blockedUntil() != null || current.failures().size() + current.inFlight() >= maxFailures) {
         return nullIfEmpty(current);
       }
       admitted[0] = true;
@@ -76,6 +96,10 @@ public class RateLimiterService {
   }
 
   public void recordFailure(String key) {
+    recordFailure(key, MAX_LOGIN_FAILURES);
+  }
+
+  private void recordFailure(String key, int maxFailures) {
     Instant now = clock.instant();
     loginStates.compute(key, (k, state) -> {
       LoginState current = current(state, now);
@@ -85,7 +109,7 @@ public class RateLimiterService {
       }
       List<Instant> failures = new ArrayList<>(current.failures());
       failures.add(now);
-      Instant blockedUntil = failures.size() >= MAX_LOGIN_FAILURES ? now.plus(LOGIN_WINDOW) : null;
+      Instant blockedUntil = failures.size() >= maxFailures ? now.plus(LOGIN_WINDOW) : null;
       return new LoginState(List.copyOf(failures), inFlight, blockedUntil);
     });
   }
@@ -131,7 +155,11 @@ public class RateLimiterService {
     return state.isEmpty() ? null : state;
   }
 
-  /** Keeps the store bounded: drops expired entries first, then any entry without a running attempt. */
+  /**
+   * Keeps the store bounded: drops expired entries first, then failure counters without a running
+   * attempt. A block that has not expired is never dropped, so the store can exceed the bound only
+   * with live blocks (each IP can create a limited number of them).
+   */
   private void evictLoginStates(Instant now) {
     for (String key : loginStates.keySet()) {
       loginStates.computeIfPresent(key, (k, state) -> nullIfEmpty(current(state, now)));
@@ -140,7 +168,7 @@ public class RateLimiterService {
       if (loginStates.size() <= MAX_LOGIN_KEYS) {
         return;
       }
-      loginStates.computeIfPresent(key, (k, state) -> state.inFlight() == 0 ? null : state);
+      loginStates.computeIfPresent(key, (k, state) -> state.inFlight() == 0 && state.blockedUntil() == null ? null : state);
     }
   }
 

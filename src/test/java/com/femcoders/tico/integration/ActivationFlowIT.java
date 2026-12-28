@@ -260,9 +260,12 @@ class ActivationFlowIT {
     @Test
     void requestReset_forInactiveAccount_doesNotConsumeTheActivationResendAllowance() throws Exception {
         saveUser("victim@test.com", false);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3; i++) {
             requestReset("victim@test.com", 400);
         }
+        // The request limit is taken before the lookup, so even an inactive or unknown email is refused.
+        requestReset("victim@test.com", 429);
+        requestReset("ghost@test.com", 404);
 
         resend("victim@test.com", 200);
     }

@@ -296,5 +296,16 @@ class JWTAuthenticationFilterTest {
             }
             assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(429);
         }
+
+        @Test
+        void twentyFailuresFromOneIpAcrossEmails_blockThatIpOnly() throws Exception {
+            stubWrongPassword();
+            for (int i = 0; i < 20; i++) {
+                assertThat(login("user" + i + "@test.com", "1.1.1.1").getStatus()).isEqualTo(401);
+            }
+
+            assertThat(login("fresh@test.com", "1.1.1.1").getStatus()).isEqualTo(429);
+            assertThat(login("fresh@test.com", "2.2.2.2").getStatus()).isEqualTo(401);
+        }
     }
 }

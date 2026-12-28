@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 public class AuthServiceImpl implements AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final String RESET_REQUEST_KEY_PREFIX = "reset-request|";
     private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;
@@ -65,6 +66,11 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void requestReset(String email) {
+        // Separate allowance, taken before the lookup so unknown and inactive emails are limited too.
+        if (!rateLimiterService.tryConsume(RESET_REQUEST_KEY_PREFIX + email.toLowerCase())) {
+            throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
+        }
+
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
 

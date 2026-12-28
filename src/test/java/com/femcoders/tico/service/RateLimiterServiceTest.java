@@ -286,4 +286,53 @@ class RateLimiterServiceTest {
         field.setAccessible(true);
         org.junit.jupiter.api.Assertions.assertTrue(((java.util.Map<?, ?>) field.get(service)).size() <= 10_000);
     }
+
+    @Test
+    void tryAcquireIpAttempt_ShouldBlockIpAfterTwentyFailuresAcrossEmails() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        for (int i = 0; i < 20; i++) {
+            assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
+            service.recordIpFailure("1.1.1.1");
+        }
+
+        assertFalse(service.tryAcquireIpAttempt("1.1.1.1"));
+        assertTrue(service.tryAcquireIpAttempt("2.2.2.2"));
+
+        clock.advance(Duration.ofMinutes(15).plusSeconds(1));
+        assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
+    }
+
+    @Test
+    void releaseIpAttempt_ShouldNotClearIpFailures() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        for (int i = 0; i < 19; i++) {
+            service.tryAcquireIpAttempt("1.1.1.1");
+            service.recordIpFailure("1.1.1.1");
+        }
+        service.tryAcquireIpAttempt("1.1.1.1");
+        service.releaseIpAttempt("1.1.1.1");
+        service.tryAcquireIpAttempt("1.1.1.1");
+        service.recordIpFailure("1.1.1.1");
+
+        assertFalse(service.tryAcquireIpAttempt("1.1.1.1"));
+    }
+
+    @Test
+    void eviction_ShouldNeverDropABlockThatHasNotExpired() throws Exception {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String blocked = "victim@test.com|9.9.9.9";
+        for (int i = 0; i < 5; i++) {
+            service.tryAcquireLoginAttempt(blocked);
+            service.recordFailure(blocked);
+        }
+        for (int i = 0; i < 10_050; i++) {
+            String key = "user" + i + "@test.com|1.1.1.1";
+            service.tryAcquireLoginAttempt(key);
+            service.recordFailure(key);
+        }
+
+        assertTrue(service.isBlocked(blocked));
+        assertFalse(service.tryAcquireLoginAttempt(blocked));
+    }
 }
