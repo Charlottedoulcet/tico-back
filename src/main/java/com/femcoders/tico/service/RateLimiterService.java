@@ -57,25 +57,31 @@ public class RateLimiterService {
   }
 
   /**
-   * Counts a login attempt before the password is checked: 5 per email+IP key and 20 per IP, every 15
-   * minutes. The key is null when the email is unusable; then only the IP is counted. Returns false
-   * when the attempt must be refused.
+   * Counts a login attempt before the password is checked: 20 per IP and 5 per email+IP, every 15
+   * minutes. The IP is counted first and the email+IP counter is created only when the IP may still
+   * try, so a blocked IP cannot create counters. The key is null when the email is unusable; then only
+   * the IP is counted. Returns false when the attempt must be refused.
    */
   public boolean tryLoginAttempt(String ip, String key) {
-    if (key != null && !hit(LOGIN_PREFIX + key, MAX_LOGIN_FAILURES)) {
+    if (!hit(LOGIN_IP_PREFIX + ip, MAX_IP_LOGIN_FAILURES)) {
       return false;
     }
-    return hit(LOGIN_IP_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
+    return key == null || hit(LOGIN_PREFIX + key, MAX_LOGIN_FAILURES);
   }
 
-  /** A successful login clears the email+IP counter and gives its attempt back to the IP counter. */
+  /**
+   * A successful login clears the email+IP counter and gives its attempt back to the IP counter. Both
+   * updates are atomic and keep a counter that other attempts pushed to a block while this login was
+   * being authenticated.
+   */
   public void loginSucceeded(String ip, String key) {
     if (key != null) {
-      counters.remove(LOGIN_PREFIX + key);
+      counters.computeIfPresent(LOGIN_PREFIX + key,
+          (k, counter) -> counter.count() > MAX_LOGIN_FAILURES ? counter : null);
     }
     counters.computeIfPresent(LOGIN_IP_PREFIX + ip, (k, counter) -> {
-      if (counter.count() > MAX_IP_LOGIN_FAILURES) {
-        return counter; // already over the limit: never lift a block
+      if (counter.count() >= MAX_IP_LOGIN_FAILURES) {
+        return counter; // limit reached: never lift a block
       }
       return counter.count() <= 1 ? null : new Counter(counter.count() - 1, counter.windowEnd());
     });

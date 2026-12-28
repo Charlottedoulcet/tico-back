@@ -200,20 +200,61 @@ class RateLimiterServiceTest {
     }
 
     @Test
-    void loginSucceeded_ShouldGiveTheAttemptBackToTheIpButNeverLiftAnIpBlock() {
+    void loginSucceeded_ShouldGiveTheAttemptBackToTheIp_WhileTheLimitIsNotReached() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 19; i++) {
+        for (int i = 0; i < 18; i++) {
             assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         }
         assertTrue(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
+
         service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1");
+
+        assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         assertFalse(service.tryLoginAttempt("1.1.1.1", null));
-        assertFalse(service.tryLoginAttempt("1.1.1.1", null));
+    }
 
-        service.loginSucceeded("1.1.1.1", null);
+    @Test
+    void loginSucceeded_ShouldNotLiftAnIpBlock_WhenItCompletesAfterTheTwentiethAttempt() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        assertTrue(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
+        for (int i = 0; i < 19; i++) {
+            assertTrue(service.tryLoginAttempt("1.1.1.1", null));
+        }
+
+        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1");
 
         assertFalse(service.tryLoginAttempt("1.1.1.1", null));
+    }
+
+    @Test
+    void loginSucceeded_ShouldNotLiftABlock_WhenOtherAttemptsBlockedTheKeyMeanwhile() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+        assertTrue(service.tryLoginAttempt("1.1.1.1", key)); // the login that is still authenticating
+        attempts(service, "1.1.1.1", key, 4);
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
+
+        service.loginSucceeded("1.1.1.1", key);
+
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
+    }
+
+    @Test
+    void tryLoginAttempt_ShouldCreateNoCounters_WhenTheIpIsBlocked() throws Exception {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        for (int i = 0; i < 20; i++) {
+            service.tryLoginAttempt("1.1.1.1", null);
+        }
+        java.lang.reflect.Field field = RateLimiterService.class.getDeclaredField("counters");
+        field.setAccessible(true);
+        int before = ((java.util.Map<?, ?>) field.get(service)).size();
+
+        for (int i = 0; i < 100; i++) {
+            assertFalse(service.tryLoginAttempt("1.1.1.1", "user" + i + "@test.com|1.1.1.1"));
+        }
+
+        org.junit.jupiter.api.Assertions.assertEquals(before, ((java.util.Map<?, ?>) field.get(service)).size());
     }
 
     @Test
