@@ -58,7 +58,8 @@ public class User {
     @Column(name = "deactivated", nullable = false)
     private Boolean deactivated = false;
 
-    @Column(name = "session_version", nullable = false)
+    // Not updatable: only the atomic increment query changes it, so a stale save cannot undo a bump.
+    @Column(name = "session_version", nullable = false, updatable = false)
     private Integer sessionVersion = 0;
 
     @CreationTimestamp

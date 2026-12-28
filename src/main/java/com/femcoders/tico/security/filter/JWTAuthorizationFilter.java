@@ -66,7 +66,8 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
         return;
       }
       UserDetail userDetail = new UserDetail(found.get());
-      if (!userDetail.isEnabled() || !Objects.equals(sv.asInt(), found.get().getSessionVersion())) {
+      if (!userDetail.isEnabled() || !Objects.equals(sv.asInt(), found.get().getSessionVersion())
+          || !Objects.equals(decodedJWT.getClaim("userId").asLong(), found.get().getId())) {
         SecurityContextHolder.clearContext();
         response.sendError(HttpServletResponse.SC_UNAUTHORIZED, INVALID_TOKEN_MESSAGE);
         return;

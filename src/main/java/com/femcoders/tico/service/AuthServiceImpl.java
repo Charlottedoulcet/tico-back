@@ -134,8 +134,8 @@ public class AuthServiceImpl implements AuthService {
         User user = token.getUser();
         user.setPasswordHash(passwordEncoder.encode(dto.password()));
         // Invalidates every token issued before the reset.
-        user.setSessionVersion(user.getSessionVersion() + 1);
         userRepository.save(user);
+        userRepository.incrementSessionVersion(user.getId());
     }
 
     private String generateCode() {

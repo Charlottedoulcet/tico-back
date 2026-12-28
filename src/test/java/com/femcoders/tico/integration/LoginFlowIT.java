@@ -287,6 +287,23 @@ class LoginFlowIT {
     }
 
     @Test
+    void should_keep_session_version_bump_when_stale_user_is_saved_after_reset() throws Exception {
+        User user = saveActiveUser("s10@test.com", "Password1!", UserRole.EMPLOYEE);
+        entityManager.flush();
+        entityManager.clear();
+        User stale = userRepository.findById(user.getId()).orElseThrow();
+
+        userRepository.incrementSessionVersion(user.getId());
+        stale.setName("Renamed");
+        userRepository.saveAndFlush(stale);
+        entityManager.clear();
+
+        User reloaded = userRepository.findById(user.getId()).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(1, reloaded.getSessionVersion());
+        org.junit.jupiter.api.Assertions.assertEquals("Renamed", reloaded.getName());
+    }
+
+    @Test
     void should_return_401_when_token_has_valid_signature_but_no_session_version() throws Exception {
         saveActiveUser("s9@test.com", "Password1!", UserRole.EMPLOYEE);
         String token = JWT.create()

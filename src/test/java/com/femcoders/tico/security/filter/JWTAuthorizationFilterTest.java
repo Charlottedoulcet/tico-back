@@ -134,10 +134,23 @@ class JWTAuthorizationFilterTest {
         @Test
         void should_return_401_when_token_has_no_session_version() throws Exception {
             stubToken("validtoken", JWT.decode(JWT.create().withSubject("user@test.com")
+                    .withClaim("userId", 1L)
                     .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
                     .sign(Algorithm.HMAC256("s"))));
             when(userRepository.findByEmail("user@test.com"))
                     .thenReturn(Optional.of(buildUser(true, false, 0, UserRole.EMPLOYEE)));
+
+            filter.doFilter(request, response, chain);
+
+            assertRefused();
+        }
+
+        @Test
+        void should_return_401_when_token_user_id_differs_from_user_in_db() throws Exception {
+            stubToken("validtoken", tokenWith(0, "ROLE_EMPLOYEE"));
+            User other = buildUser(true, false, 0, UserRole.ADMIN);
+            other.setId(2L);
+            when(userRepository.findByEmail("user@test.com")).thenReturn(Optional.of(other));
 
             filter.doFilter(request, response, chain);
 
@@ -177,6 +190,7 @@ class JWTAuthorizationFilterTest {
     private DecodedJWT tokenWith(int sessionVersion, String... roles) {
         return JWT.decode(JWT.create().withSubject("user@test.com")
                 .withArrayClaim("roles", roles)
+                .withClaim("userId", 1L)
                 .withClaim("sv", sessionVersion)
                 .sign(Algorithm.HMAC256("s")));
     }
@@ -188,6 +202,7 @@ class JWTAuthorizationFilterTest {
 
     private User buildUser(boolean active, boolean deactivated, int sessionVersion, UserRole role) {
         User user = new User();
+        user.setId(1L);
         user.setEmail("user@test.com");
         user.setIsActive(active);
         user.setDeactivated(deactivated);
