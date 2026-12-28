@@ -63,21 +63,35 @@ public class RateLimiterService {
    * the IP is counted. Returns false when the attempt must be refused.
    */
   public boolean tryLoginAttempt(String ip, String key) {
+    return countLoginAttempt(ip, key) >= 0;
+  }
+
+  /**
+   * Same as {@link #tryLoginAttempt}, but returns the position of this attempt in the email+IP counter
+   * (0 when there is no key), or -1 when the attempt must be refused. A login that succeeds passes this
+   * position to {@link #loginSucceeded} to tell its own attempt apart from the ones that came meanwhile.
+   */
+  public int countLoginAttempt(String ip, String key) {
     if (!hit(LOGIN_IP_PREFIX + ip, MAX_IP_LOGIN_FAILURES)) {
-      return false;
+      return -1;
     }
-    return key == null || hit(LOGIN_PREFIX + key, MAX_LOGIN_FAILURES);
+    if (key == null) {
+      return 0;
+    }
+    int count = hitCount(LOGIN_PREFIX + key, MAX_LOGIN_FAILURES);
+    return count <= MAX_LOGIN_FAILURES ? count : -1;
   }
 
   /**
    * A successful login clears the email+IP counter and gives its attempt back to the IP counter. Both
-   * updates are atomic and keep a counter that other attempts pushed to a block while this login was
-   * being authenticated.
+   * updates are atomic. {@code attempt} is the position returned by {@link #countLoginAttempt}. If other
+   * attempts came while this login was authenticating and brought the counter to the limit, the counter
+   * is kept, so a block is never lifted. If this login was itself the last attempt counted, it is cleared.
    */
-  public void loginSucceeded(String ip, String key) {
+  public void loginSucceeded(String ip, String key, int attempt) {
     if (key != null) {
       counters.computeIfPresent(LOGIN_PREFIX + key,
-          (k, counter) -> counter.count() > MAX_LOGIN_FAILURES ? counter : null);
+          (k, counter) -> counter.count() > attempt && counter.count() >= MAX_LOGIN_FAILURES ? counter : null);
     }
     counters.computeIfPresent(LOGIN_IP_PREFIX + ip, (k, counter) -> {
       if (counter.count() >= MAX_IP_LOGIN_FAILURES) {
@@ -96,6 +110,10 @@ public class RateLimiterService {
   }
 
   private boolean hit(String key, int max) {
+    return hitCount(key, max) <= max;
+  }
+
+  private int hitCount(String key, int max) {
     Instant now = clock.instant();
     Counter counter = counters.compute(key, (k, old) -> {
       if (old == null || !now.isBefore(old.windowEnd())) {
@@ -104,7 +122,7 @@ public class RateLimiterService {
       int count = Math.min(old.count() + 1, max + 1);
       return new Counter(count, count == max ? now.plus(WINDOW) : old.windowEnd());
     });
-    return counter.count() <= max;
+    return counter.count();
   }
 
   private String currentAddress() {

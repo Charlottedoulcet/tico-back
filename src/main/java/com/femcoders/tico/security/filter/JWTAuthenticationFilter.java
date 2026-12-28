@@ -76,7 +76,8 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     }
 
     // The attempt is counted before the password is checked; no lock is held while authenticating.
-    if (!rateLimiterService.tryLoginAttempt(ip, key)) {
+    int attempt = rateLimiterService.countLoginAttempt(ip, key);
+    if (attempt < 0) {
       throw new LoginBlockedException(BLOCKED_MESSAGE);
     }
     if (readError != null) {
@@ -91,7 +92,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         loginRequest.password());
 
     Authentication result = authenticationManager.authenticate(authentication);
-    rateLimiterService.loginSucceeded(ip, key);
+    rateLimiterService.loginSucceeded(ip, key, attempt);
     return result;
   }
 

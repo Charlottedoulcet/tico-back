@@ -167,8 +167,9 @@ class RateLimiterServiceTest {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String key = "ana@test.com|1.1.1.1";
         attempts(service, "1.1.1.1", key, 4);
+        int attempt = service.countLoginAttempt("1.1.1.1", key);
 
-        service.loginSucceeded("1.1.1.1", key);
+        service.loginSucceeded("1.1.1.1", key, attempt);
 
         attempts(service, "1.1.1.1", key, 5);
         assertFalse(service.tryLoginAttempt("1.1.1.1", key));
@@ -205,9 +206,9 @@ class RateLimiterServiceTest {
         for (int i = 0; i < 18; i++) {
             assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         }
-        assertTrue(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
+        int attempt = service.countLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1");
 
-        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1");
+        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1", attempt);
 
         assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         assertTrue(service.tryLoginAttempt("1.1.1.1", null));
@@ -217,12 +218,12 @@ class RateLimiterServiceTest {
     @Test
     void loginSucceeded_ShouldNotLiftAnIpBlock_WhenItCompletesAfterTheTwentiethAttempt() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        assertTrue(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
+        int attempt = service.countLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1");
         for (int i = 0; i < 19; i++) {
             assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         }
 
-        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1");
+        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1", attempt);
 
         assertFalse(service.tryLoginAttempt("1.1.1.1", null));
     }
@@ -231,12 +232,37 @@ class RateLimiterServiceTest {
     void loginSucceeded_ShouldNotLiftABlock_WhenOtherAttemptsBlockedTheKeyMeanwhile() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String key = "ana@test.com|1.1.1.1";
-        assertTrue(service.tryLoginAttempt("1.1.1.1", key)); // the login that is still authenticating
+        int attempt = service.countLoginAttempt("1.1.1.1", key); // the login that is still authenticating
         attempts(service, "1.1.1.1", key, 4);
         assertFalse(service.tryLoginAttempt("1.1.1.1", key));
 
-        service.loginSucceeded("1.1.1.1", key);
+        service.loginSucceeded("1.1.1.1", key, attempt);
 
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
+    }
+
+    @Test
+    void loginSucceeded_ShouldNotLiftABlock_WhenOtherAttemptsReachedTheLimitMeanwhile() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+        int attempt = service.countLoginAttempt("1.1.1.1", key); // the login that is still authenticating
+        attempts(service, "1.1.1.1", key, 4); // the counter is at 5, no refused attempt yet
+
+        service.loginSucceeded("1.1.1.1", key, attempt);
+
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
+    }
+
+    @Test
+    void loginSucceeded_ShouldClearTheCount_WhenTheSuccessfulLoginWasTheFifthAttempt() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+        attempts(service, "1.1.1.1", key, 4);
+        int attempt = service.countLoginAttempt("1.1.1.1", key);
+
+        service.loginSucceeded("1.1.1.1", key, attempt);
+
+        attempts(service, "1.1.1.1", key, 5);
         assertFalse(service.tryLoginAttempt("1.1.1.1", key));
     }
 
