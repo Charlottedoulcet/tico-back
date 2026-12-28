@@ -41,7 +41,7 @@ public class ActivationServiceImpl implements ActivationService {
 
     if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
       throw new RateLimitException(
-          "Demasiados intentos fallidos. Solicita un nuevo código y espera 15 minutos antes de volver a intentarlo");
+          "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
     }
 
     if (token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
@@ -66,15 +66,15 @@ public class ActivationServiceImpl implements ActivationService {
   @Override
   @Transactional
   public void resendCode(String email) {
-    if (!rateLimiterService.tryConsume(email.toLowerCase())) {
-      throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
-    }
-
     User user = userRepository.findByEmail(email)
         .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
 
     if (Boolean.TRUE.equals(user.getIsActive())) {
       throw new IllegalStateException("La cuenta ya está activada");
+    }
+
+    if (!rateLimiterService.tryConsume(email.toLowerCase())) {
+      throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
     }
 
     tokenRepository.invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);

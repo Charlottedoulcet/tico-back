@@ -144,6 +144,7 @@ class ActivationServiceImplTest {
 
     @Test
     void resendCode_whenAccountInactive_invalidatesOldTokensAndSendsEmail() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
         when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");

@@ -98,7 +98,7 @@ public class AuthServiceImpl implements AuthService {
 
         if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
             throw new RateLimitException(
-                    "Demasiados intentos fallidos. Solicita un nuevo código y espera 15 minutos antes de volver a intentarlo");
+                    "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
         }
 
         if (token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
