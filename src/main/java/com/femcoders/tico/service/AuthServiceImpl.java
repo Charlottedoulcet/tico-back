@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;
@@ -64,7 +65,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void requestReset(String email) {
-        if (!rateLimiterService.tryConsume(email)) {
+        if (!rateLimiterService.tryConsume(email.toLowerCase())) {
             throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
         }
 
@@ -89,15 +90,24 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
     public void confirmReset(ResetPasswordConfirmRequest dto) {
         ActivationToken token = tokenRepository
                 .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.RESET)
                 .orElseThrow(() -> new ResourceNotFoundException("Token de reset", "email", dto.email()));
 
-        if (token.getExpiresAt().isBefore(LocalDateTime.now())
-                || !token.getCode().equals(dto.code())
-                || !dto.password().equals(dto.confirmPassword())) {
+        if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
+            throw new RateLimitException(
+                    "Demasiados intentos fallidos. Solicita un nuevo código y espera 15 minutos antes de volver a intentarlo");
+        }
+
+        if (token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+            token.setFailedAttempts(token.getFailedAttempts() + 1);
+            tokenRepository.save(token);
+            throw new BadRequestException("Los datos de confirmación no son válidos");
+        }
+
+        if (!dto.password().equals(dto.confirmPassword())) {
             throw new BadRequestException("Los datos de confirmación no son válidos");
         }
 

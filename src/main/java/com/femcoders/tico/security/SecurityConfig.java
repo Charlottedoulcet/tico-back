@@ -10,8 +10,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
 
+import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.filter.JWTAuthenticationFilter;
 import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
+
+import com.femcoders.tico.service.RateLimiterService;
 
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -23,20 +26,27 @@ public class SecurityConfig {
         private final CustomAuthenticationManager customAuthenticationManager;
         private final CorsConfigurationSource corsConfigurationSource;
         private final JwtTokenService jwtTokenService;
+        private final RateLimiterService rateLimiterService;
+        private final ExceptionResponseBuilder exceptionResponseBuilder;
 
         public SecurityConfig(CustomAuthenticationManager customAuthenticationManager,
                         CorsConfigurationSource corsConfigurationSource,
-                        JwtTokenService jwtTokenService) {
+                        JwtTokenService jwtTokenService,
+                        RateLimiterService rateLimiterService,
+                        ExceptionResponseBuilder exceptionResponseBuilder) {
                 this.customAuthenticationManager = customAuthenticationManager;
                 this.corsConfigurationSource = corsConfigurationSource;
                 this.jwtTokenService = jwtTokenService;
+                this.rateLimiterService = rateLimiterService;
+                this.exceptionResponseBuilder = exceptionResponseBuilder;
         }
 
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
                 JWTAuthenticationFilter authenticationFilter = new JWTAuthenticationFilter(
-                                customAuthenticationManager, jwtTokenService);
+                                customAuthenticationManager, jwtTokenService,
+                                rateLimiterService, exceptionResponseBuilder);
                 authenticationFilter.setFilterProcessesUrl("/login");
 
                 http

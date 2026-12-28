@@ -47,6 +47,9 @@ public class ActivationToken {
   @Column(nullable = false)
   private boolean used = false;
 
+  @Column(nullable = false)
+  private int failedAttempts = 0;
+
   @CreationTimestamp
   @Column(nullable = false, updatable = false)
   private LocalDateTime createdAt;

@@ -332,13 +332,20 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo o email inexistente devuelven 401                            |
+| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo o email inexistente devuelven 401; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
-| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD |
+| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; el 4.º reenvío devuelve 429 sin enviar email |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401 |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
+
+### Límite de intentos (rate limit)
+
+- **Login**: 5 fallos del mismo email (sin distinguir mayúsculas) desde la misma IP (`request.getRemoteAddr()`) bloquean ese par durante 15 minutos; la respuesta es 429 con un mensaje en español, incluso si la contraseña es correcta. Un login correcto reinicia el contador.
+- **Códigos**: un código incorrecto o caducado suma 1 a `failed_attempts`; desde 5 el código se rechaza con 429 y hay que pedir uno nuevo.
+- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña.
+- El estado se guarda en memoria: se reinicia con la aplicación y es por instancia.
 
 ---
 
@@ -406,6 +413,19 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | user_id | BIGINT FK | → users          |
 | role    | VARCHAR   | ADMIN o EMPLOYEE |
 
+### activation_tokens
+
+| Campo          | Tipo      | Descripción                                                          |
+| -------------- | --------- | -------------------------------------------------------------------- |
+| id             | BIGINT PK | Auto-generado                                                        |
+| user_id        | BIGINT FK | → users                                                              |
+| code           | VARCHAR(6)| Código enviado por email                                             |
+| type           | VARCHAR   | ACTIVATION o RESET                                                   |
+| expires_at     | TIMESTAMP | Caduca a los 30 minutos                                              |
+| used           | BOOLEAN   | `true` cuando se usa o se invalida                                   |
+| failed_attempts| INTEGER   | Intentos con código incorrecto o caducado (≥ 0); desde 5 se rechaza  |
+| created_at     | TIMESTAMP | Auto-generado                                                        |
+
 ### tickets
 
 | Campo          | Tipo      | Descripción                                          |
@@ -466,7 +486,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
-| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization` |
+| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos |
 | POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email        |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
 
