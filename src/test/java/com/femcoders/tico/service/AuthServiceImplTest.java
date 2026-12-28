@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +48,7 @@ class AuthServiceImplTest {
     @Mock private EmailService emailService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private RateLimiterService rateLimiterService;
+    @Mock private EntityManager entityManager;
     @Mock private SecurityContext securityContext;
     @Mock private Authentication authentication;
 
@@ -147,7 +150,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
         when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
 
@@ -156,6 +159,7 @@ class AuthServiceImplTest {
         assertTrue(token.isUsed());
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
         verify(userRepository).save(mockUser);
+        verify(entityManager).refresh(token, LockModeType.PESSIMISTIC_WRITE);
     }
 
     @Test
@@ -168,7 +172,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "WRONG1", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -184,7 +188,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -200,7 +204,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "pass1", "pass2");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -215,7 +219,7 @@ class AuthServiceImplTest {
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         token.setFailedAttempts(failedAttempts);
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
         return token;
     }
@@ -332,7 +336,7 @@ class AuthServiceImplTest {
         verify(tokenRepository).save(captor.capture());
         ActivationToken fresh = captor.getValue();
         assertEquals(0, fresh.getFailedAttempts());
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(fresh));
 
         authService.confirmReset(

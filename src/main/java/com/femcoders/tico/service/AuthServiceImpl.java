@@ -10,6 +10,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+
 import com.femcoders.tico.dto.request.ResetPasswordConfirmRequest;
 import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
@@ -36,6 +39,7 @@ public class AuthServiceImpl implements AuthService {
     private final EmailService emailService;
     private final PasswordEncoder passwordEncoder;
     private final RateLimiterService rateLimiterService;
+    private final EntityManager entityManager;
 
     @Override
     public User getAuthenticatedUser() {
@@ -100,8 +104,10 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
     public void confirmReset(ResetPasswordConfirmRequest dto) {
         ActivationToken token = tokenRepository
-                .findFirstByUserEmailAndTypeOrderByCreatedAtDesc(dto.email(), TokenType.RESET)
+                .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.RESET)
                 .orElseThrow(() -> new ResourceNotFoundException("Token de reset", "email", dto.email()));
+        // Row lock and reload, so concurrent code attempts are counted one after another.
+        entityManager.refresh(token, LockModeType.PESSIMISTIC_WRITE);
 
         if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
             throw new RateLimitException(

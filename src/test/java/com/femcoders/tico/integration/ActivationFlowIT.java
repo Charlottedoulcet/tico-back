@@ -34,7 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 
-@SpringBootTest
+// application.properties fixes the PostgreSQL dialect, whose row lock syntax H2 does not know.
+@SpringBootTest(properties = "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect")
 @AutoConfigureMockMvc
 @Transactional
 @ActiveProfiles("test")
@@ -271,15 +272,13 @@ class ActivationFlowIT {
     }
 
     @Test
-    void activateAccount_whenCodeAlreadyUsed_countsAsWrongTryAndEventuallyReturns429() throws Exception {
+    void activateAccount_whenCodeAlreadyUsed_keepsTheNotFoundOfAMissingPendingToken() throws Exception {
         User user = saveUser("used1@test.com", false);
-        saveToken(user, "ABC123", TokenType.ACTIVATION, true, LocalDateTime.now().plusMinutes(30));
+        ActivationToken token = saveToken(user, "ABC123", TokenType.ACTIVATION, true, LocalDateTime.now().plusMinutes(30));
 
-        for (int i = 0; i < 5; i++) {
-            activate("used1@test.com", "ABC123", 400);
-        }
+        activate("used1@test.com", "ABC123", 404);
 
-        activate("used1@test.com", "ABC123", 429);
+        assertEquals(0, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
     }
 
     @Test

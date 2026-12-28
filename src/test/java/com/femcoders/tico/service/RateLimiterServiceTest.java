@@ -109,6 +109,10 @@ class RateLimiterServiceTest {
         }
     }
 
+    private boolean acquire(RateLimiterService service, String key) {
+        return service.tryAcquireLoginAttempt(key.substring(key.indexOf('|') + 1), key);
+    }
+
     private void fail(RateLimiterService service, String key, int times) {
         for (int i = 0; i < times; i++) {
             service.recordFailure(key);
@@ -228,7 +232,7 @@ class RateLimiterServiceTest {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         for (int i = 0; i < 10_050; i++) {
             String key = "user" + i + "@test.com|1.1.1.1";
-            service.tryAcquireLoginAttempt(key);
+            acquire(service, key);
             service.recordFailure(key);
         }
 
@@ -258,17 +262,17 @@ class RateLimiterServiceTest {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String blocked = "victim@test.com|9.9.9.9";
         for (int i = 0; i < 5; i++) {
-            service.tryAcquireLoginAttempt(blocked);
+            acquire(service, blocked);
             service.recordFailure(blocked);
         }
         for (int i = 0; i < 10_050; i++) {
             String key = "user" + i + "@test.com|1.1.1.1";
-            service.tryAcquireLoginAttempt(key);
+            acquire(service, key);
             service.recordFailure(key);
         }
 
         assertTrue(service.isBlocked(blocked));
-        assertFalse(service.tryAcquireLoginAttempt(blocked));
+        assertFalse(acquire(service, blocked));
     }
 
     @Test
@@ -277,7 +281,7 @@ class RateLimiterServiceTest {
         String key = "ana@test.com|1.1.1.1";
 
         for (int i = 0; i < 30; i++) {
-            assertTrue(service.tryAcquireLoginAttempt(key));
+            assertTrue(acquire(service, key));
         }
         assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
         assertFalse(service.isBlocked(key));
@@ -316,16 +320,17 @@ class RateLimiterServiceTest {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String target = "target@test.com|1.1.1.1";
         fail(service, target, 4);
+        service.recordIpFailure("1.1.1.1");
         for (int i = 0; i < 10_000; i++) {
             String key = "user" + i + "@test.com|2.2.2.2";
-            if (service.tryAcquireLoginAttempt(key)) {
+            if (acquire(service, key)) {
                 service.recordFailure(key);
             }
         }
 
-        assertFalse(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
+        assertFalse(acquire(service, "new@test.com|3.3.3.3"));
         assertFalse(service.tryAcquireIpAttempt("3.3.3.3"));
-        assertTrue(service.tryAcquireLoginAttempt(target));
+        assertTrue(acquire(service, target));
         service.recordFailure(target);
         assertTrue(service.isBlocked(target));
     }
@@ -336,13 +341,101 @@ class RateLimiterServiceTest {
         RateLimiterService service = new RateLimiterService(clock);
         for (int i = 0; i < 10_000; i++) {
             String key = "user" + i + "@test.com|2.2.2.2";
-            service.tryAcquireLoginAttempt(key);
+            acquire(service, key);
             service.recordFailure(key);
         }
-        assertFalse(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
+        assertFalse(acquire(service, "new@test.com|3.3.3.3"));
 
         clock.advance(Duration.ofMinutes(16));
 
-        assertTrue(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
+        assertTrue(acquire(service, "new@test.com|3.3.3.3"));
+    }
+
+    @Test
+    void tryAcquireLoginAttempt_ShouldReserveBothCounters_SoTheFailureOfAnAdmittedAttemptIsKept() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        for (int i = 0; i < 9_997; i++) {
+            String other = "user" + i + "@test.com|2.2.2.2";
+            acquire(service, other);
+            service.recordFailure(other);
+        }
+        String key = "new@test.com|3.3.3.3";
+
+        assertTrue(service.tryAcquireLoginAttempt("3.3.3.3", key));
+        assertFalse(service.tryAcquireLoginAttempt("4.4.4.4", "other@test.com|4.4.4.4"));
+        service.recordIpFailure("3.3.3.3");
+        fail(service, key, 5);
+
+        assertTrue(service.isBlocked(key));
+    }
+
+    @Test
+    void tryAcquireLoginAttempt_ShouldRefuseAndReserveNothing_WhenOnlyOneSlotIsFree() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        for (int i = 0; i < 9_998; i++) {
+            String other = "user" + i + "@test.com|2.2.2.2";
+            acquire(service, other);
+            service.recordFailure(other);
+        }
+
+        assertFalse(service.tryAcquireLoginAttempt("3.3.3.3", "new@test.com|3.3.3.3"));
+        assertTrue(service.tryAcquireIpAttempt("3.3.3.3"));
+    }
+
+    // ── Buckets de email acotados ────────────────────────────────────────────
+
+    @Test
+    void tryConsume_ShouldRefill_WhenFifteenMinutesPass() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(service.tryConsume("ana@test.com"));
+        }
+        assertFalse(service.tryConsume("ana@test.com"));
+
+        clock.advance(Duration.ofMinutes(15).plusSeconds(1));
+
+        assertTrue(service.tryConsume("ana@test.com"));
+    }
+
+    @Test
+    void tryConsume_ShouldRefuseNewKeys_WhenTooManyDistinctKeysAskInOneWindow() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        for (int i = 0; i < 1_000; i++) {
+            assertTrue(service.tryConsume("user" + i + "@test.com"));
+        }
+
+        assertFalse(service.tryConsume("another@test.com"));
+        assertTrue(service.tryConsume("user0@test.com"));
+    }
+
+    @Test
+    void tryConsume_ShouldAllowNewKeysAgain_WhenTheWindowPasses() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        for (int i = 0; i < 1_000; i++) {
+            service.tryConsume("user" + i + "@test.com");
+        }
+
+        clock.advance(Duration.ofMinutes(15).plusSeconds(1));
+
+        assertTrue(service.tryConsume("another@test.com"));
+    }
+
+    @Test
+    void tryConsume_ShouldKeepBucketStoreBounded_AndDropOnlyRefilledBuckets() throws Exception {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        for (int round = 0; round < 12; round++) {
+            for (int i = 0; i < 1_000; i++) {
+                service.tryConsume("round" + round + "-user" + i + "@test.com");
+            }
+            clock.advance(Duration.ofMinutes(16));
+        }
+
+        java.lang.reflect.Field field = RateLimiterService.class.getDeclaredField("buckets");
+        field.setAccessible(true);
+        assertTrue(((java.util.Map<?, ?>) field.get(service)).size() <= 10_000);
+        assertTrue(service.tryConsume("fresh@test.com"));
     }
 }

@@ -328,6 +328,64 @@ class JWTAuthenticationFilterTest {
         }
 
         @Test
+        void requestBody_isReadBeforeTheClientLockIsTaken() throws Exception {
+            RateLimiterService limiter = new RateLimiterService(clock);
+            JWTAuthenticationFilter lockingFilter = new JWTAuthenticationFilter(authenticationManager,
+                    jwtTokenService, limiter, new ExceptionResponseBuilder());
+            stubWrongPassword();
+            boolean[] otherClientGotTheLockWhileReading = new boolean[1];
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login") {
+                @Override
+                public jakarta.servlet.ServletInputStream getInputStream() {
+                    Thread other = new Thread(() -> {
+                        limiter.lockClient("1.1.1.1");
+                        limiter.unlockClient("1.1.1.1");
+                    });
+                    other.start();
+                    try {
+                        other.join(5_000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    otherClientGotTheLockWhileReading[0] = !other.isAlive();
+                    return super.getInputStream();
+                }
+            };
+            request.setRemoteAddr("1.1.1.1");
+            request.setContent("{\"email\":\"ana@test.com\",\"password\":\"secret\"}".getBytes());
+
+            lockingFilter.doFilter(request, new MockHttpServletResponse(), chain);
+
+            assertThat(otherClientGotTheLockWhileReading[0]).isTrue();
+        }
+
+        @Test
+        void bodyLargerThanTheLimit_returns401WithoutAuthenticating() throws Exception {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
+            request.setRemoteAddr("1.1.1.1");
+            request.setContent(("{\"email\":\"ana@test.com\",\"password\":\"" + "a".repeat(9_000) + "\"}").getBytes());
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(response.getStatus()).isEqualTo(401);
+            org.mockito.Mockito.verifyNoInteractions(authenticationManager);
+        }
+
+        @Test
+        void emptyJsonBody_returns401() throws Exception {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
+            request.setRemoteAddr("1.1.1.1");
+            request.setContent("null".getBytes());
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(response.getStatus()).isEqualTo(401);
+            org.mockito.Mockito.verifyNoInteractions(authenticationManager);
+        }
+
+        @Test
         void simultaneousCorrectLogins_areNeverRefusedAsIfTheyHadFailed() throws Exception {
             stubCorrectPassword();
             int threads = 12;

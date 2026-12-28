@@ -32,6 +32,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
   private static final String LOGIN_KEY_ATTRIBUTE = "loginAttemptKey";
   private static final int MAX_EMAIL_LENGTH = 254;
+  private static final int MAX_BODY_BYTES = 8192;
   private static final String BLOCKED_MESSAGE = "Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo";
 
   private static class LoginBlockedException extends AuthenticationException {
@@ -70,34 +71,58 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
   public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response)
       throws AuthenticationException {
     String ip = request.getRemoteAddr();
+
+    // The body is read (size bounded; the time is bounded by the container's connection timeout) before
+    // taking the client lock, so a slow sender only holds its own thread and never blocks other clients.
+    LoginRequest loginRequest = null;
+    IOException readError = null;
+    try {
+      loginRequest = readLoginRequest(request);
+    } catch (IOException e) {
+      readError = e;
+    }
+
+    // An unreadable body or an oversized email is counted against the IP only and never stored as a key.
+    String key = null;
+    if (readError == null) {
+      String email = loginRequest.email() == null ? "" : loginRequest.email().toLowerCase();
+      if (email.length() <= MAX_EMAIL_LENGTH) {
+        key = email + "|" + ip;
+      }
+    }
+
     rateLimiterService.lockClient(ip);
-    if (!rateLimiterService.tryAcquireIpAttempt(ip)) {
+    boolean admitted = key == null
+        ? rateLimiterService.tryAcquireIpAttempt(ip)
+        : rateLimiterService.tryAcquireLoginAttempt(ip, key);
+    if (!admitted) {
       throw new LoginBlockedException(BLOCKED_MESSAGE);
     }
-    try {
-      LoginRequest loginRequest = new ObjectMapper()
-          .readValue(request.getInputStream(), LoginRequest.class);
-
-      String email = loginRequest.email() == null ? "" : loginRequest.email().toLowerCase();
-      if (email.length() > MAX_EMAIL_LENGTH) {
-        // Counted against the IP only: an oversized email is never stored as a key.
-        throw new BadCredentialsException("Credenciales incorrectas");
-      }
-      String key = email + "|" + ip;
-      if (!rateLimiterService.tryAcquireLoginAttempt(key)) {
-        throw new LoginBlockedException(BLOCKED_MESSAGE);
-      }
-      request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
-
-      Authentication authentication = new UsernamePasswordAuthenticationToken(
-          loginRequest.email(),
-          loginRequest.password());
-
-      return authenticationManager.authenticate(authentication);
-
-    } catch (IOException e) {
-      throw new AuthenticationServiceException("Error de lectura al identificar", e);
+    if (readError != null) {
+      throw new AuthenticationServiceException("Error de lectura al identificar", readError);
     }
+    if (key == null) {
+      throw new BadCredentialsException("Credenciales incorrectas");
+    }
+    request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
+
+    Authentication authentication = new UsernamePasswordAuthenticationToken(
+        loginRequest.email(),
+        loginRequest.password());
+
+    return authenticationManager.authenticate(authentication);
+  }
+
+  private LoginRequest readLoginRequest(HttpServletRequest request) throws IOException {
+    byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+    if (body.length > MAX_BODY_BYTES) {
+      throw new IOException("Login body too large");
+    }
+    LoginRequest loginRequest = new ObjectMapper().readValue(body, LoginRequest.class);
+    if (loginRequest == null) {
+      throw new IOException("Login body is empty");
+    }
+    return loginRequest;
   }
 
   @Override

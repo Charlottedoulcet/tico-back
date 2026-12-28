@@ -9,6 +9,8 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +44,9 @@ class ActivationServiceImplTest {
     @Mock
     private RateLimiterService rateLimiterService;
 
+    @Mock
+    private EntityManager entityManager;
+
     @InjectMocks
     private ActivationServiceImpl activationService;
 
@@ -69,7 +74,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         when(passwordEncoder.encode("password123")).thenReturn("hashed_password");
@@ -84,10 +89,20 @@ class ActivationServiceImplTest {
     }
 
     @Test
+    void activateAccount_locksAndReloadsTheTokenBeforeCountingAttempts() {
+        stubToken();
+        when(passwordEncoder.encode("password123")).thenReturn("hashed_password");
+
+        activationService.activateAccount(new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123"));
+
+        verify(entityManager).refresh(validToken, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Test
     void activateAccount_whenTokenNotFound_throwsNotFoundException() {
         ActivationRequest dto = new ActivationRequest("noexiste@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("noexiste@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("noexiste@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> activationService.activateAccount(dto));
@@ -98,7 +113,7 @@ class ActivationServiceImplTest {
         validToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
     }
@@ -108,7 +123,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "WRONG1", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
@@ -119,7 +134,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "diferente456");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
@@ -168,7 +183,7 @@ class ActivationServiceImplTest {
     // ── Intentos fallidos de código ──────────────────────────────────────────
 
     private void stubToken() {
-        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
     }
 

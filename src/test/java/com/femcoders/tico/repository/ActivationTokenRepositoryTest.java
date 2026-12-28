@@ -158,27 +158,6 @@ class ActivationTokenRepositoryTest {
     }
 
     @Test
-    void findLatest_whenLatestTokenIsUsed_returnsIt() {
-        em.persist(buildToken(user, "USED11", TokenType.ACTIVATION, true, LocalDateTime.now().plusMinutes(20)));
-        em.flush();
-
-        Optional<ActivationToken> result = tokenRepository
-                .findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION);
-
-        assertTrue(result.isPresent());
-        assertTrue(result.get().isUsed());
-    }
-
-    @Test
-    void findLatest_whenNoTokenOfThatType_returnsEmpty() {
-        em.persist(buildToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(20)));
-        em.flush();
-
-        assertTrue(tokenRepository
-                .findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.RESET).isEmpty());
-    }
-
-    @Test
     void migrationV2_givesZeroFailedAttemptsToExistingRowsAndAddsCheck() throws Exception {
         org.flywaydb.core.Flyway v1 = flyway("1");
         v1.migrate();

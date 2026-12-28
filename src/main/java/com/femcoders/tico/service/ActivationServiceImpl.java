@@ -7,6 +7,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 
 import com.femcoders.tico.dto.request.ActivationRequest;
@@ -31,13 +33,16 @@ public class ActivationServiceImpl implements ActivationService {
   private final PasswordEncoder passwordEncoder;
   private final EmailService emailService;
   private final RateLimiterService rateLimiterService;
+  private final EntityManager entityManager;
 
   @Override
   @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
   public void activateAccount(ActivationRequest dto) {
     ActivationToken token = tokenRepository
-        .findFirstByUserEmailAndTypeOrderByCreatedAtDesc(dto.email(), TokenType.ACTIVATION)
+        .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.ACTIVATION)
         .orElseThrow(() -> new ResourceNotFoundException("Token", "email", dto.email()));
+    // Row lock and reload, so concurrent code attempts are counted one after another.
+    entityManager.refresh(token, LockModeType.PESSIMISTIC_WRITE);
 
     if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
       throw new RateLimitException(
