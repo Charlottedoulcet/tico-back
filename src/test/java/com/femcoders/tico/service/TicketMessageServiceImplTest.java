@@ -28,6 +28,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mapstruct.factory.Mappers;
 import com.femcoders.tico.dto.request.TicketMessageRequest;
@@ -121,7 +122,9 @@ class TicketMessageServiceImplTest {
         try {
             String json = "{\"ticketId\":10,\"content\":\"Test content\""
                     + (recipientId == null ? "" : ",\"recipientId\":" + recipientId) + "}";
-            return new ObjectMapper().readValue(json, TicketMessageRequest.class);
+            // Same setting as the Spring Boot default: unknown client properties are ignored.
+            return new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(json, TicketMessageRequest.class);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
