@@ -14,6 +14,8 @@ import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -167,6 +169,43 @@ class ActivationServiceImplTest {
         verify(tokenRepository).invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);
         verify(tokenRepository).save(any(ActivationToken.class));
         verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void resendCode_whenUserDeactivated_throwsSameErrorAsUnknownEmailAndDoesNothing(boolean wasActivated) {
+        user.setIsActive(wasActivated);
+        user.setDeactivated(true);
+        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> activationService.resendCode("ana@tico.com"));
+
+        assertEquals(new ResourceNotFoundException("Usuario", "email", "ana@tico.com").getMessage(), ex.getMessage());
+        verifyNoInteractions(rateLimiterService, emailService);
+        verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
+        verify(tokenRepository, never()).save(any());
+    }
+
+    @Test
+    void activateAccount_whenUserDeactivated_throwsSameErrorAsMissingTokenAndChangesNothing() {
+        user.setDeactivated(true);
+        user.setPasswordHash("old_hash");
+        validToken.setFailedAttempts(2);
+        stubToken();
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> activationService.activateAccount(
+                        new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123")));
+
+        assertEquals(new ResourceNotFoundException("Token", "email", "ana@tico.com").getMessage(), ex.getMessage());
+        assertEquals(2, validToken.getFailedAttempts());
+        assertFalse(validToken.isUsed());
+        assertFalse(user.getIsActive());
+        assertEquals("old_hash", user.getPasswordHash());
+        verify(tokenRepository, never()).save(any());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(passwordEncoder);
     }
 
     @Test

@@ -68,13 +68,33 @@ class UserRepositoryTest {
     }
 
     @Test
-    void findByRolesContainingAndIsActiveTrue_returnsOnlyActiveAdmins() {
-        Page<User> result = userRepository.findByRolesContainingAndIsActiveTrue(
+    void findByRolesContainingAndIsActiveTrueAndDeactivatedFalse_returnsOnlyActiveNotDeactivatedAdmins() {
+        User deactivatedAdmin = saveAdmin("deactivated@test.com", true, true);
+        User neverActivatedAdmin = saveAdmin("never@test.com", false, false);
+
+        Page<User> result = userRepository.findByRolesContainingAndIsActiveTrueAndDeactivatedFalse(
                 UserRole.ADMIN, Pageable.unpaged());
 
-        assertTrue(result.getContent().stream()
-                .allMatch(u -> u.getRoles().contains(UserRole.ADMIN) 
-                && Boolean.TRUE.equals(u.getIsActive())));
+        assertTrue(result.getContent().contains(adminUser));
+        assertFalse(result.getContent().contains(deactivatedAdmin));
+        assertFalse(result.getContent().contains(neverActivatedAdmin));
+        assertFalse(result.getContent().contains(employeeUser));
+    }
+
+    @Test
+    void save_whenDeactivatedNotSet_defaultsToFalse() {
+        assertFalse(userRepository.findByEmail("admin@test.com").orElseThrow().getDeactivated());
+    }
+
+    private User saveAdmin(String email, boolean active, boolean deactivated) {
+        User u = new User();
+        u.setName("Admin " + email);
+        u.setEmail(email);
+        u.setPasswordHash("hash");
+        u.setIsActive(active);
+        u.setDeactivated(deactivated);
+        u.setRoles(Set.of(UserRole.ADMIN));
+        return userRepository.save(u);
     }
 
     @Test

@@ -141,6 +141,38 @@ class AuthServiceImplTest {
 
 
     @Test
+    void requestReset_debeLanzarExcepcion_cuandoUsuarioDesactivado() {
+        mockUser.setDeactivated(true);
+        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+
+        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        verify(rateLimiterService, never()).tryConsume("ana@test.com");
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
+    }
+
+    @Test
+    void confirmReset_debeLanzarNotFound_cuandoUsuarioDesactivadoConTokenAnterior() {
+        mockUser.setDeactivated(true);
+        mockUser.setPasswordHash("oldHash");
+        ActivationToken token = new ActivationToken();
+        token.setUser(mockUser);
+        token.setCode("ABC123");
+        token.setUsed(false);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(token));
+
+        assertThrows(ResourceNotFoundException.class, () -> authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+
+        assertEquals("oldHash", mockUser.getPasswordHash());
+        assertFalse(token.isUsed());
+        assertEquals(0, token.getFailedAttempts());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void confirmReset_debeCambiarContrasena_cuandoDatosCorrectos() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);

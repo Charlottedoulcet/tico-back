@@ -132,6 +132,17 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void whenAssignAdmin_withDeactivatedAdmin_thenThrowsBadRequestException() {
+        admin.setDeactivated(true);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
+
+        assertThrows(BadRequestException.class,
+                () -> ticketService.assignAdmin(1L, 2L));
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
     void whenAssignAdmin_withNonExistentTicket_thenThrowsResourceNotFoundException() {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
