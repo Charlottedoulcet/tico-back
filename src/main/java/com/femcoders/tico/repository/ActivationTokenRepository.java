@@ -22,10 +22,15 @@ public interface ActivationTokenRepository extends JpaRepository<ActivationToken
 
   /**
    * Latest token of the user, used or not, locked for update so concurrent code attempts are counted one
-   * after another. Must run inside a transaction.
+   * after another. Must run inside a transaction. The explicit inner join keeps {@code FOR UPDATE} in
+   * the same select: with the outer join of a derived query Hibernate locks in a second select and the
+   * already loaded (possibly stale) counter is never refreshed.
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  Optional<ActivationToken> findFirstByUserEmailAndTypeOrderByCreatedAtDesc(String email, TokenType type);
+  @Query("SELECT t FROM ActivationToken t JOIN t.user u " +
+         "WHERE u.email = :email AND t.type = :type ORDER BY t.createdAt DESC LIMIT 1")
+  Optional<ActivationToken> findFirstByUserEmailAndTypeOrderByCreatedAtDesc(
+      @Param("email") String email, @Param("type") TokenType type);
 
   List<ActivationToken> findAllByUsedTrueOrExpiresAtBefore(LocalDateTime now);
 

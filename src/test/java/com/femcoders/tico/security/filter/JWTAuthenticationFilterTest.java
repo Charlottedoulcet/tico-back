@@ -274,7 +274,7 @@ class JWTAuthenticationFilterTest {
                     .when(authenticationManager).authenticate(any());
             for (int i = 0; i < 6; i++) {
                 assertThatThrownBy(() -> login("ana@test.com", "1.1.1.1"))
-                        .hasRootCauseInstanceOf(IllegalStateException.class);
+                        .isInstanceOf(IllegalStateException.class);
             }
 
             stubWrongPassword();
