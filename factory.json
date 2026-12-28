@@ -1,0 +1,23 @@
+{
+  "key": "TICO",
+  "parts": [
+    {
+      "path": ".",
+      "profiles": [
+        "java"
+      ],
+      "setup": [],
+      "checks": {
+        "test": "./mvnw -B verify"
+      },
+      "serve": "SERVER_PORT={port} ./mvnw -B spring-boot:run"
+    }
+  ],
+  "database": true,
+  "env": {
+    "SPRING_DATASOURCE_URL": "jdbc:postgresql://{db_host}:{db_port}/{db}",
+    "SPRING_DATASOURCE_USERNAME": "{db_user}",
+    "SPRING_DATASOURCE_PASSWORD": "{db_password}"
+  },
+  "protected": []
+}
