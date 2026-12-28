@@ -15,6 +15,7 @@ public interface TicketMessageMapper {
     @Mapping(target = "author", ignore = true)
     @Mapping(target = "isRead", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
+    @Mapping(target = "recipientId", ignore = true)
 
     TicketMessage toEntity(TicketMessageRequest dto);
 

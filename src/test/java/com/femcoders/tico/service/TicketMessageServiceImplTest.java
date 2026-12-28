@@ -27,6 +27,10 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.mapstruct.factory.Mappers;
 import com.femcoders.tico.dto.request.TicketMessageRequest;
 import com.femcoders.tico.dto.response.TicketMessageResponse;
 import com.femcoders.tico.entity.Ticket;
@@ -110,8 +114,20 @@ class TicketMessageServiceImplTest {
         message.setAuthor(employee);
 
         response = new TicketMessageResponse(100L, 10L, "Employee User", "Test content", false, null, null);
-        request = new TicketMessageRequest(10L, "Test content", null);
+        request = requestWith(null);
         pageable = PageRequest.of(0, 10);
+    }
+
+    private static TicketMessageRequest requestWith(Long recipientId) {
+        try {
+            String json = "{\"ticketId\":10,\"content\":\"Test content\""
+                    + (recipientId == null ? "" : ",\"recipientId\":" + recipientId) + "}";
+            // Same setting as the Spring Boot default: unknown client properties are ignored.
+            return new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(json, TicketMessageRequest.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Nested
@@ -171,7 +187,7 @@ class TicketMessageServiceImplTest {
     class CreateMessage {
 
         @Test
-        void assignedAdminReplies_publishesEmailEventAndNotifiesCreator() {
+        void should_publish_email_event_and_notify_creator_when_assigned_admin_replies() {
             when(authService.getAuthenticatedUser()).thenReturn(admin);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
@@ -210,7 +226,7 @@ class TicketMessageServiceImplTest {
         }
 
         @Test
-        void employeeCreatorRepliesWithAssignedAdmin_notifiesAssignedAdmin() {
+        void should_notify_assigned_admin_when_creator_replies_on_ticket_with_assigned_admin() {
             when(authService.getAuthenticatedUser()).thenReturn(employee);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
@@ -255,6 +271,27 @@ class TicketMessageServiceImplTest {
             verify(ticketMessageRepository).save(message);
             verify(eventPublisher, never()).publishEvent(any());
             verify(notificationService, never()).create(any(), any(), any(), any());
+        }
+
+        @Test
+        void should_save_message_with_null_recipient_when_request_contains_recipient_id() {
+            TicketMessageServiceImpl realMapperService = new TicketMessageServiceImpl(
+                    ticketMessageRepository, Mappers.getMapper(TicketMessageMapper.class),
+                    ticketRepository, eventPublisher, authService, notificationService);
+            when(authService.getAuthenticatedUser()).thenReturn(admin);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageRepository.save(any(TicketMessage.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            realMapperService.createMessage(10L, requestWith(otherEmployee.getId()));
+
+            ArgumentCaptor<TicketMessage> captor = ArgumentCaptor.forClass(TicketMessage.class);
+            verify(ticketMessageRepository).save(captor.capture());
+            assertThat(captor.getValue().getRecipientId()).isNull();
+            verify(notificationService).create(
+                    eq(ticket.getId()), eq(admin), eq(employee.getId()), anyString());
+            verify(notificationService, never()).create(
+                    any(), any(), eq(otherEmployee.getId()), any());
         }
 
         @Test

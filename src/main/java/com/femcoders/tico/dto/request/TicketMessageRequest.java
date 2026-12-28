@@ -9,9 +9,7 @@ public record TicketMessageRequest(
         Long ticketId,
 
         @NotBlank
-        String content,
-
-        Long recipientId
+        String content
 
 ) {
 }
