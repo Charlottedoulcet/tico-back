@@ -314,4 +314,31 @@ class AuthServiceImplTest {
         verify(rateLimiterService, never()).tryConsume("ghost@test.com");
         verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
+
+    @Test
+    void requestReset_afterCodeIsLockedOut_newCodeAllowsPasswordReset() {
+        resetToken(5);
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
+
+        assertThrows(RateLimitException.class, () -> authService
+                .confirmReset(new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+        assertEquals("hashedPassword", mockUser.getPasswordHash());
+
+        authService.requestReset("ana@test.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        ActivationToken fresh = captor.getValue();
+        assertEquals(0, fresh.getFailedAttempts());
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(fresh));
+
+        authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", fresh.getCode(), "nuevaPass123", "nuevaPass123"));
+
+        assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+        assertTrue(fresh.isUsed());
+    }
 }

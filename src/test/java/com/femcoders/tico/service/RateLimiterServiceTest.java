@@ -213,56 +213,6 @@ class RateLimiterServiceTest {
     }
 
     @Test
-    void tryAcquireLoginAttempt_ShouldRefuseSixthAttempt_WhenFiveAreStillRunning() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
-
-        for (int i = 0; i < 5; i++) {
-            assertTrue(service.tryAcquireLoginAttempt(key));
-        }
-
-        assertFalse(service.tryAcquireLoginAttempt(key));
-    }
-
-    @Test
-    void tryAcquireLoginAttempt_ShouldAdmitAgain_WhenRunningAttemptIsReleased() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
-        for (int i = 0; i < 5; i++) {
-            service.tryAcquireLoginAttempt(key);
-        }
-
-        service.release(key);
-
-        assertTrue(service.tryAcquireLoginAttempt(key));
-    }
-
-    @Test
-    void tryAcquireLoginAttempt_ShouldAdmitAtMostFive_WhenCalledConcurrently() throws Exception {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        int threads = 40;
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
-        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
-        java.util.List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
-        for (int i = 0; i < threads; i++) {
-            results.add(pool.submit(() -> {
-                start.await();
-                return service.tryAcquireLoginAttempt("ana@test.com|1.1.1.1");
-            }));
-        }
-        start.countDown();
-        int admitted = 0;
-        for (java.util.concurrent.Future<Boolean> result : results) {
-            if (result.get()) {
-                admitted++;
-            }
-        }
-        pool.shutdown();
-
-        org.junit.jupiter.api.Assertions.assertEquals(5, admitted);
-    }
-
-    @Test
     void reset_ShouldNotClearBlock_WhenKeyIsAlreadyBlocked() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String key = "ana@test.com|1.1.1.1";
@@ -304,21 +254,6 @@ class RateLimiterServiceTest {
     }
 
     @Test
-    void releaseIpAttempt_ShouldNotClearIpFailures() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 19; i++) {
-            service.tryAcquireIpAttempt("1.1.1.1");
-            service.recordIpFailure("1.1.1.1");
-        }
-        service.tryAcquireIpAttempt("1.1.1.1");
-        service.releaseIpAttempt("1.1.1.1");
-        service.tryAcquireIpAttempt("1.1.1.1");
-        service.recordIpFailure("1.1.1.1");
-
-        assertFalse(service.tryAcquireIpAttempt("1.1.1.1"));
-    }
-
-    @Test
     void eviction_ShouldNeverDropABlockThatHasNotExpired() throws Exception {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String blocked = "victim@test.com|9.9.9.9";
@@ -334,5 +269,80 @@ class RateLimiterServiceTest {
 
         assertTrue(service.isBlocked(blocked));
         assertFalse(service.tryAcquireLoginAttempt(blocked));
+    }
+
+    @Test
+    void tryAcquireLoginAttempt_ShouldNotCountAdmittedAttemptsAsFailures() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String key = "ana@test.com|1.1.1.1";
+
+        for (int i = 0; i < 30; i++) {
+            assertTrue(service.tryAcquireLoginAttempt(key));
+        }
+        assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
+        assertFalse(service.isBlocked(key));
+    }
+
+    @Test
+    void lockClient_ShouldMakeASecondAttemptOfTheSameClientWaitUntilTheFirstEnds() throws Exception {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        java.util.concurrent.atomic.AtomicBoolean entered = new java.util.concurrent.atomic.AtomicBoolean();
+        service.lockClient("1.1.1.1");
+        Thread other = new Thread(() -> {
+            service.lockClient("1.1.1.1");
+            entered.set(true);
+            service.unlockClient("1.1.1.1");
+        });
+        other.start();
+        while (other.getState() != Thread.State.WAITING) {
+            Thread.onSpinWait();
+        }
+
+        assertFalse(entered.get());
+        service.unlockClient("1.1.1.1");
+        other.join();
+        assertTrue(entered.get());
+    }
+
+    @Test
+    void unlockClient_ShouldDoNothing_WhenTheLockIsNotHeld() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+
+        service.unlockClient("1.1.1.1");
+    }
+
+    @Test
+    void store_ShouldKeepUnexpiredCounters_AndRefuseNewKeys_WhenFull() throws Exception {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        String target = "target@test.com|1.1.1.1";
+        fail(service, target, 4);
+        for (int i = 0; i < 10_000; i++) {
+            String key = "user" + i + "@test.com|2.2.2.2";
+            if (service.tryAcquireLoginAttempt(key)) {
+                service.recordFailure(key);
+            }
+        }
+
+        assertFalse(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
+        assertFalse(service.tryAcquireIpAttempt("3.3.3.3"));
+        assertTrue(service.tryAcquireLoginAttempt(target));
+        service.recordFailure(target);
+        assertTrue(service.isBlocked(target));
+    }
+
+    @Test
+    void store_ShouldAdmitNewKeysAgain_WhenExpiredEntriesAreFreed() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        for (int i = 0; i < 10_000; i++) {
+            String key = "user" + i + "@test.com|2.2.2.2";
+            service.tryAcquireLoginAttempt(key);
+            service.recordFailure(key);
+        }
+        assertFalse(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
+
+        clock.advance(Duration.ofMinutes(16));
+
+        assertTrue(service.tryAcquireLoginAttempt("new@test.com|3.3.3.3"));
     }
 }

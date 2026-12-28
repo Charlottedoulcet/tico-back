@@ -307,5 +307,74 @@ class JWTAuthenticationFilterTest {
             assertThat(login("fresh@test.com", "1.1.1.1").getStatus()).isEqualTo(429);
             assertThat(login("fresh@test.com", "2.2.2.2").getStatus()).isEqualTo(401);
         }
+
+        @Test
+        void oversizedEmailsAndMalformedBodies_countAgainstTheIpLimit() throws Exception {
+            String longEmail = "a".repeat(300) + "@test.com";
+            for (int i = 0; i < 10; i++) {
+                assertThat(login(longEmail, "1.1.1.1").getStatus()).isEqualTo(401);
+            }
+            for (int i = 0; i < 10; i++) {
+                MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
+                request.setRemoteAddr("1.1.1.1");
+                request.setContent("not-json".getBytes());
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                filter.doFilter(request, response, chain);
+                assertThat(response.getStatus()).isEqualTo(401);
+            }
+
+            assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(429);
+            assertThat(login("ana@test.com", "2.2.2.2").getStatus()).isNotEqualTo(429);
+        }
+
+        @Test
+        void simultaneousCorrectLogins_areNeverRefusedAsIfTheyHadFailed() throws Exception {
+            stubCorrectPassword();
+            int threads = 12;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            try {
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+                for (int i = 0; i < threads; i++) {
+                    results.add(pool.submit(() -> {
+                        start.await();
+                        return login("ana@test.com", "1.1.1.1").getStatus();
+                    }));
+                }
+                start.countDown();
+                for (java.util.concurrent.Future<Integer> result : results) {
+                    assertThat(result.get()).isEqualTo(200);
+                }
+            } finally {
+                pool.shutdown();
+            }
+        }
+
+        @Test
+        void simultaneousWrongLogins_areRefusedOnlyAfterFiveRealFailures() throws Exception {
+            stubWrongPassword();
+            int threads = 12;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            try {
+                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+                java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+                for (int i = 0; i < threads; i++) {
+                    results.add(pool.submit(() -> {
+                        start.await();
+                        return login("ana@test.com", "1.1.1.1").getStatus();
+                    }));
+                }
+                start.countDown();
+                int unauthorized = 0;
+                for (java.util.concurrent.Future<Integer> result : results) {
+                    if (result.get() == 401) {
+                        unauthorized++;
+                    }
+                }
+                assertThat(unauthorized).isEqualTo(5);
+            } finally {
+                pool.shutdown();
+            }
+        }
     }
 }

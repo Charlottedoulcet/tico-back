@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.stereotype.Service;
 
@@ -18,23 +19,22 @@ public class RateLimiterService {
   private static final int MAX_LOGIN_FAILURES = 5;
   private static final int MAX_IP_LOGIN_FAILURES = 20;
   private static final int MAX_LOGIN_KEYS = 10_000;
-  private static final String IP_KEY_PREFIX = "ip:";
+  private static final int CLIENT_LOCK_STRIPES = 64;
   private static final Duration LOGIN_WINDOW = Duration.ofMinutes(15);
+  private static final String IP_KEY_PREFIX = "ip:";
 
-  /**
-   * Login state of one key: failure times inside the rolling window, attempts admitted but not yet
-   * resolved, and the end of the block (null when not blocked).
-   */
-  private record LoginState(List<Instant> failures, int inFlight, Instant blockedUntil) {
+  /** Login state of one key: failure times inside the rolling window and the end of the block (or null). */
+  private record LoginState(List<Instant> failures, Instant blockedUntil) {
     boolean isEmpty() {
-      return failures.isEmpty() && inFlight == 0 && blockedUntil == null;
+      return failures.isEmpty() && blockedUntil == null;
     }
   }
 
-  private static final LoginState EMPTY = new LoginState(List.of(), 0, null);
+  private static final LoginState EMPTY = new LoginState(List.of(), null);
 
   private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, LoginState> loginStates = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Integer, ReentrantLock> clientLocks = new ConcurrentHashMap<>();
   private final Clock clock;
 
   public RateLimiterService() {
@@ -56,84 +56,80 @@ public class RateLimiterService {
   }
 
   /**
-   * Atomically admits a login attempt. Attempts already admitted and still running count as failures,
-   * so simultaneous requests cannot exceed the limit. Every admitted attempt must end with
-   * {@link #recordFailure}, {@link #reset} or {@link #release}.
+   * Serializes the login attempts of one client address (and so of all its email+address keys): the
+   * check, the authentication and the recording of the result happen one attempt after another, so a
+   * refusal always follows real failures and never attempts that are still running. Must be paired with
+   * {@link #unlockClient}.
+   */
+  public void lockClient(String ip) {
+    clientLocks.computeIfAbsent(Math.floorMod(ip.hashCode(), CLIENT_LOCK_STRIPES), k -> new ReentrantLock(true))
+        .lock();
+  }
+
+  /** Releases {@link #lockClient}; does nothing when the current thread does not hold it. */
+  public void unlockClient(String ip) {
+    ReentrantLock lock = clientLocks.get(Math.floorMod(ip.hashCode(), CLIENT_LOCK_STRIPES));
+    if (lock != null && lock.isHeldByCurrentThread()) {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Whether a login attempt may run: not blocked and, for a key that is not stored yet, the store has
+   * room. Unexpired counters are never dropped to make room; when the store is full new keys are refused.
    */
   public boolean tryAcquireLoginAttempt(String key) {
-    return tryAcquire(key, MAX_LOGIN_FAILURES);
+    return admit(key);
   }
 
   /** Same as {@link #tryAcquireLoginAttempt} but for all emails of one client IP (20 failures). */
   public boolean tryAcquireIpAttempt(String ip) {
-    return tryAcquire(IP_KEY_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
-  }
-
-  public void recordIpFailure(String ip) {
-    recordFailure(IP_KEY_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
-  }
-
-  /** Ends an IP attempt without touching its failures (a success on one account must not clear them). */
-  public void releaseIpAttempt(String ip) {
-    release(IP_KEY_PREFIX + ip);
-  }
-
-  private boolean tryAcquire(String key, int maxFailures) {
-    Instant now = clock.instant();
-    boolean[] admitted = { false };
-    loginStates.compute(key, (k, state) -> {
-      LoginState current = current(state, now);
-      if (current.blockedUntil() != null || current.failures().size() + current.inFlight() >= maxFailures) {
-        return nullIfEmpty(current);
-      }
-      admitted[0] = true;
-      return new LoginState(current.failures(), current.inFlight() + 1, null);
-    });
-    if (loginStates.size() > MAX_LOGIN_KEYS) {
-      evictLoginStates(now);
-    }
-    return admitted[0];
+    return admit(IP_KEY_PREFIX + ip);
   }
 
   public void recordFailure(String key) {
     recordFailure(key, MAX_LOGIN_FAILURES);
   }
 
-  private void recordFailure(String key, int maxFailures) {
-    Instant now = clock.instant();
-    loginStates.compute(key, (k, state) -> {
-      LoginState current = current(state, now);
-      int inFlight = Math.max(0, current.inFlight() - 1);
-      if (current.blockedUntil() != null) {
-        return new LoginState(current.failures(), inFlight, current.blockedUntil());
-      }
-      List<Instant> failures = new ArrayList<>(current.failures());
-      failures.add(now);
-      Instant blockedUntil = failures.size() >= maxFailures ? now.plus(LOGIN_WINDOW) : null;
-      return new LoginState(List.copyOf(failures), inFlight, blockedUntil);
-    });
+  public void recordIpFailure(String ip) {
+    recordFailure(IP_KEY_PREFIX + ip, MAX_IP_LOGIN_FAILURES);
   }
 
   /** A successful login clears the failures, but never a block that is already running. */
   public void reset(String key) {
     Instant now = clock.instant();
-    loginStates.compute(key, (k, state) -> {
+    loginStates.computeIfPresent(key, (k, state) -> {
       LoginState current = current(state, now);
-      int inFlight = Math.max(0, current.inFlight() - 1);
-      if (current.blockedUntil() != null) {
-        return new LoginState(current.failures(), inFlight, current.blockedUntil());
-      }
-      return nullIfEmpty(new LoginState(List.of(), inFlight, null));
+      return current.blockedUntil() != null ? current : null;
     });
   }
 
-  /** Ends an admitted attempt that neither succeeded nor failed (unexpected error). */
-  public void release(String key) {
+  private boolean admit(String key) {
     Instant now = clock.instant();
-    loginStates.computeIfPresent(key, (k, state) -> {
+    LoginState state = loginStates.get(key);
+    if (state != null) {
+      return !(state.blockedUntil() != null && now.isBefore(state.blockedUntil()));
+    }
+    if (loginStates.size() >= MAX_LOGIN_KEYS) {
+      purgeExpired(now);
+    }
+    return loginStates.size() < MAX_LOGIN_KEYS;
+  }
+
+  private void recordFailure(String key, int maxFailures) {
+    Instant now = clock.instant();
+    loginStates.compute(key, (k, state) -> {
+      if (state == null && loginStates.size() >= MAX_LOGIN_KEYS) {
+        return null; // only reachable when concurrent clients filled the last slots after admission
+      }
       LoginState current = current(state, now);
-      return nullIfEmpty(new LoginState(current.failures(), Math.max(0, current.inFlight() - 1),
-          current.blockedUntil()));
+      if (current.blockedUntil() != null) {
+        return current;
+      }
+      List<Instant> failures = new ArrayList<>(current.failures());
+      failures.add(now);
+      Instant blockedUntil = failures.size() >= maxFailures ? now.plus(LOGIN_WINDOW) : null;
+      return new LoginState(List.copyOf(failures), blockedUntil);
     });
   }
 
@@ -143,32 +139,21 @@ public class RateLimiterService {
       return EMPTY;
     }
     if (state.blockedUntil() != null) {
-      return now.isBefore(state.blockedUntil()) ? state : new LoginState(List.of(), state.inFlight(), null);
+      return now.isBefore(state.blockedUntil()) ? state : EMPTY;
     }
     List<Instant> recent = state.failures().stream()
         .filter(failure -> !now.isAfter(failure.plus(LOGIN_WINDOW)))
         .toList();
-    return new LoginState(recent, state.inFlight(), null);
+    return new LoginState(recent, null);
   }
 
-  private LoginState nullIfEmpty(LoginState state) {
-    return state.isEmpty() ? null : state;
-  }
-
-  /**
-   * Keeps the store bounded: drops expired entries first, then failure counters without a running
-   * attempt. A block that has not expired is never dropped, so the store can exceed the bound only
-   * with live blocks (each IP can create a limited number of them).
-   */
-  private void evictLoginStates(Instant now) {
+  /** Drops only what has expired (old failures, finished blocks). */
+  private void purgeExpired(Instant now) {
     for (String key : loginStates.keySet()) {
-      loginStates.computeIfPresent(key, (k, state) -> nullIfEmpty(current(state, now)));
-    }
-    for (String key : loginStates.keySet()) {
-      if (loginStates.size() <= MAX_LOGIN_KEYS) {
-        return;
-      }
-      loginStates.computeIfPresent(key, (k, state) -> state.inFlight() == 0 && state.blockedUntil() == null ? null : state);
+      loginStates.computeIfPresent(key, (k, state) -> {
+        LoginState current = current(state, now);
+        return current.isEmpty() ? null : current;
+      });
     }
   }
 

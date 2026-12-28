@@ -22,6 +22,9 @@ import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.security.UserDetail;
 import com.femcoders.tico.service.RateLimiterService;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -52,24 +55,36 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     this.exceptionResponseBuilder = exceptionResponseBuilder;
   }
 
+  /** Holds the per-client lock for the whole attempt, so concurrent logins are checked one after another. */
+  @Override
+  public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+      throws IOException, ServletException {
+    try {
+      super.doFilter(request, response, chain);
+    } finally {
+      rateLimiterService.unlockClient(request.getRemoteAddr());
+    }
+  }
+
   @Override
   public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response)
       throws AuthenticationException {
+    String ip = request.getRemoteAddr();
+    rateLimiterService.lockClient(ip);
+    if (!rateLimiterService.tryAcquireIpAttempt(ip)) {
+      throw new LoginBlockedException(BLOCKED_MESSAGE);
+    }
     try {
       LoginRequest loginRequest = new ObjectMapper()
           .readValue(request.getInputStream(), LoginRequest.class);
 
       String email = loginRequest.email() == null ? "" : loginRequest.email().toLowerCase();
-      String key = email + "|" + request.getRemoteAddr();
       if (email.length() > MAX_EMAIL_LENGTH) {
+        // Counted against the IP only: an oversized email is never stored as a key.
         throw new BadCredentialsException("Credenciales incorrectas");
       }
-      String ip = request.getRemoteAddr();
-      if (!rateLimiterService.tryAcquireIpAttempt(ip)) {
-        throw new LoginBlockedException(BLOCKED_MESSAGE);
-      }
+      String key = email + "|" + ip;
       if (!rateLimiterService.tryAcquireLoginAttempt(key)) {
-        rateLimiterService.releaseIpAttempt(ip);
         throw new LoginBlockedException(BLOCKED_MESSAGE);
       }
       request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
@@ -78,15 +93,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
           loginRequest.email(),
           loginRequest.password());
 
-      try {
-        return authenticationManager.authenticate(authentication);
-      } catch (AuthenticationException e) {
-        throw e;
-      } catch (RuntimeException e) {
-        rateLimiterService.release(key);
-        rateLimiterService.releaseIpAttempt(ip);
-        throw e;
-      }
+      return authenticationManager.authenticate(authentication);
 
     } catch (IOException e) {
       throw new AuthenticationServiceException("Error de lectura al identificar", e);
@@ -105,10 +112,11 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
       new ObjectMapper().writeValue(response.getWriter(), body);
       return;
     }
+    // Every failed login counts for the IP, including malformed bodies and oversized emails.
+    rateLimiterService.recordIpFailure(request.getRemoteAddr());
     Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
     if (key != null) {
       rateLimiterService.recordFailure((String) key);
-      rateLimiterService.recordIpFailure(request.getRemoteAddr());
     }
     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, failed.getMessage());
   }
@@ -120,7 +128,6 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
     if (key != null) {
       rateLimiterService.reset((String) key);
-      rateLimiterService.releaseIpAttempt(request.getRemoteAddr());
     }
 
     UserDetail userDetail = (UserDetail) authentication.getPrincipal();
