@@ -3,7 +3,6 @@ package com.femcoders.tico.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.AssignAdminRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
-import com.femcoders.tico.dto.request.TicketMessageRequest;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
@@ -18,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -25,10 +25,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -75,22 +79,22 @@ class TicketMessageFlowIT {
     void assignedAdmin_canSendMessage_andEmployeeCanSendReply() throws Exception {
         Long ticketId = createTicketAndAssignAdmin();
 
-        TicketMessageRequest adminMsg = new TicketMessageRequest(ticketId, "Estamos investigando el problema.", null);
+        String adminMsg = body(ticketId, "Estamos investigando el problema.", null);
 
         mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(adminMsg)))
+                .content(adminMsg))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.content").value("Estamos investigando el problema."))
                 .andExpect(jsonPath("$.authorName").value("Test User"));
 
-        TicketMessageRequest employeeMsg = new TicketMessageRequest(ticketId, "Gracias, quedo a la espera.", null);
+        String employeeMsg = body(ticketId, "Gracias, quedo a la espera.", null);
 
         mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
                 .header("Authorization", "Bearer " + employeeToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(employeeMsg)))
+                .content(employeeMsg))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.content").value("Gracias, quedo a la espera."));
 
@@ -110,12 +114,12 @@ class TicketMessageFlowIT {
         String otherToken = jwtTokenService.createToken(
                 otherEmployee.getEmail(), otherEmployee.getId(), Set.of("ROLE_EMPLOYEE"));
 
-        TicketMessageRequest msg = new TicketMessageRequest(ticketId, "Intentando escribir en ticket ajeno.", null);
+        String msg = body(ticketId, "Intentando escribir en ticket ajeno.", null);
 
         mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
                 .header("Authorization", "Bearer " + otherToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(msg)))
+                .content(msg))
                 .andExpect(status().isForbidden());
     }
 
@@ -127,12 +131,12 @@ class TicketMessageFlowIT {
         String otherAdminToken = jwtTokenService.createToken(
                 otherAdmin.getEmail(), otherAdmin.getId(), Set.of("ROLE_ADMIN"));
 
-        TicketMessageRequest msg = new TicketMessageRequest(ticketId, "Admin no asignado intentando escribir.", null);
+        String msg = body(ticketId, "Admin no asignado intentando escribir.", null);
 
         mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
                 .header("Authorization", "Bearer " + otherAdminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(msg)))
+                .content(msg))
                 .andExpect(status().isBadRequest());
     }
 
@@ -140,12 +144,79 @@ class TicketMessageFlowIT {
     void sendMessage_withoutAuthentication_returns401() throws Exception {
         Long ticketId = createTicketAndAssignAdmin();
 
-        TicketMessageRequest msg = new TicketMessageRequest(ticketId, "Sin autenticación.", null);
+        String msg = body(ticketId, "Sin autenticación.", null);
 
         mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(msg)))
+                .content(msg))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void should_save_normal_message_without_notification_when_recipient_id_is_sent() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        User victim = saveUser("victim@test.com", UserRole.EMPLOYEE);
+
+        MvcResult result = mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Mensaje con destinatario falso.", victim.getId())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long messageId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        ticketMessageRepository.flush();
+
+        assertNull(ticketMessageRepository.findById(messageId).orElseThrow().getRecipientId());
+
+        List<String> listed = ticketMessageRepository
+                .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, Pageable.unpaged())
+                .map(m -> m.getContent()).getContent();
+        assertTrue(listed.contains("Mensaje con destinatario falso."));
+
+        assertTrue(ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(victim.getId()).isEmpty());
+        assertEquals(0, ticketMessageRepository.countByRecipientIdAndIsReadFalse(victim.getId()));
+    }
+
+    @Test
+    void should_create_one_notification_for_creator_when_assigned_admin_replies() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        long before = ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(employee.getId()).size();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Respuesta del admin.", null)))
+                .andExpect(status().isCreated());
+        ticketMessageRepository.flush();
+
+        assertEquals(before + 1,
+                ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(employee.getId()).size());
+    }
+
+    @Test
+    void should_create_one_notification_for_admin_when_creator_replies() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        long before = ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(admin.getId()).size();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + employeeToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Respuesta del creador.", null)))
+                .andExpect(status().isCreated());
+        ticketMessageRepository.flush();
+
+        assertEquals(before + 1,
+                ticketMessageRepository.findByRecipientIdOrderByCreatedAtDesc(admin.getId()).size());
+    }
+
+    private String body(Long ticketId, String content, Long recipientId) throws Exception {
+        Map<String, Object> map = new HashMap<>();
+        map.put("ticketId", ticketId);
+        map.put("content", content);
+        if (recipientId != null) {
+            map.put("recipientId", recipientId);
+        }
+        return objectMapper.writeValueAsString(map);
     }
 
     private Long createTicketAndAssignAdmin() throws Exception {
