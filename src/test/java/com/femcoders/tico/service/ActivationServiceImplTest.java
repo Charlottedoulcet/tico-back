@@ -69,7 +69,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         when(passwordEncoder.encode("password123")).thenReturn("hashed_password");
@@ -87,7 +87,7 @@ class ActivationServiceImplTest {
     void activateAccount_whenTokenNotFound_throwsNotFoundException() {
         ActivationRequest dto = new ActivationRequest("noexiste@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("noexiste@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("noexiste@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> activationService.activateAccount(dto));
@@ -98,7 +98,7 @@ class ActivationServiceImplTest {
         validToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
     }
@@ -108,7 +108,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "WRONG1", "password123", "password123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
@@ -119,7 +119,7 @@ class ActivationServiceImplTest {
 
         ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "diferente456");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
 
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
@@ -168,7 +168,7 @@ class ActivationServiceImplTest {
     // ── Intentos fallidos de código ──────────────────────────────────────────
 
     private void stubToken() {
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
                 .thenReturn(Optional.of(validToken));
     }
 
@@ -205,6 +205,19 @@ class ActivationServiceImplTest {
         assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
 
         assertEquals(5, validToken.getFailedAttempts());
+    }
+
+    @Test
+    void activateAccount_whenTokenAlreadyUsed_incrementsFailedAttemptsAndStaysBadRequest() {
+        validToken.setUsed(true);
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(tokenRepository).save(validToken);
+        verify(userRepository, never()).save(any());
     }
 
     @Test

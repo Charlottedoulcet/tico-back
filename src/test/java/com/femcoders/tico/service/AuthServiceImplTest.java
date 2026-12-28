@@ -16,7 +16,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -110,26 +109,28 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeLanzarExcepcion_cuandoRateLimitSuperado() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
+        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RuntimeException.class, () -> authService.requestReset("ana@test.com"));
+        assertThrows(RateLimitException.class, () -> authService.requestReset("ana@test.com"));
+        verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
     void requestReset_debeLanzarExcepcion_cuandoUsuarioNoExiste() {
-        when(rateLimiterService.tryConsume("noexiste@test.com")).thenReturn(true);
         when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
+        verify(rateLimiterService, never()).tryConsume(any());
     }
 
     @Test
     void requestReset_debeLanzarExcepcion_cuandoCuentaNoActivada() {
         mockUser.setIsActive(false);
-        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        verify(rateLimiterService, never()).tryConsume(any());
     }
 
 
@@ -143,7 +144,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
         when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
 
@@ -164,7 +165,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "WRONG1", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -180,7 +181,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -196,7 +197,7 @@ class AuthServiceImplTest {
 
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "pass1", "pass2");
 
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
@@ -211,7 +212,7 @@ class AuthServiceImplTest {
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         token.setFailedAttempts(failedAttempts);
-        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+        when(tokenRepository.findFirstByUserEmailAndTypeOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(token));
         return token;
     }
@@ -250,6 +251,19 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoTokenYaUsado() {
+        ActivationToken token = resetToken(0);
+        token.setUsed(true);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void confirmReset_debeLanzarRateLimit_cuandoCincoFallosAunqueCodigoCorrecto() {
         ActivationToken token = resetToken(5);
         ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
@@ -268,7 +282,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeUsarEmailEnMinusculasComoClave() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmail(any())).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmail("Ana@Test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("Ana@Test.com"));
 

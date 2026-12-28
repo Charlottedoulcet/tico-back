@@ -9,8 +9,6 @@ import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.service.EmailService;
-import com.femcoders.tico.service.RateLimiterService;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,7 +28,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,11 +47,21 @@ class ActivationFlowIT {
     @Autowired private ObjectMapper objectMapper;
 
     @MockitoBean private EmailService emailService;
-    @MockitoBean private RateLimiterService rateLimiterService;
 
-    @BeforeEach
-    void setUp() {
-        when(rateLimiterService.tryConsume(anyString())).thenReturn(true);
+    private void resend(String email, int expectedStatus) throws Exception {
+        mockMvc.perform(post("/api/activation/resend")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private void requestReset(String email, int expectedStatus) throws Exception {
+        mockMvc.perform(post("/api/auth/password/request")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().is(expectedStatus));
     }
 
     @Test
@@ -203,15 +210,9 @@ class ActivationFlowIT {
 
     @Test
     void resendCode_fourthRequestWithinLimit_returns429AndSendsNoFourthEmail() throws Exception {
-        User user = saveUser("flood@test.com", false);
-        when(rateLimiterService.tryConsume("flood@test.com")).thenReturn(true, true, true, false);
-
+        saveUser("flood@test.com", false);
         for (int i = 0; i < 3; i++) {
-            mockMvc.perform(post("/api/activation/resend")
-                            .with(csrf())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"email\":\"flood@test.com\"}"))
-                    .andExpect(status().isOk());
+            resend("flood@test.com", 200);
         }
         long tokensBefore = tokenRepository.count();
 
@@ -224,6 +225,101 @@ class ActivationFlowIT {
 
         verify(emailService, times(3)).sendActivationEmail(anyString(), anyString(), anyString());
         assertEquals(tokensBefore, tokenRepository.count());
+    }
+
+    @Test
+    void requestReset_fourthRequestWithinLimit_returns429AndSendsNoFourthEmail() throws Exception {
+        saveUser("resetflood@test.com", true);
+        for (int i = 0; i < 3; i++) {
+            requestReset("resetflood@test.com", 200);
+        }
+
+        requestReset("resetflood@test.com", 429);
+
+        verify(emailService, times(3)).sendResetEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void activationResendsAndResetRequests_shareTheLimitOfThreePerAccount() throws Exception {
+        User user = saveUser("mixed@test.com", false);
+        resend("mixed@test.com", 200);
+        resend("mixed@test.com", 200);
+        ActivationToken fresh = tokenRepository
+                .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("mixed@test.com", TokenType.ACTIVATION)
+                .orElseThrow();
+        activate("mixed@test.com", fresh.getCode(), 200);
+        assertTrue(userRepository.findById(user.getId()).orElseThrow().getIsActive());
+
+        requestReset("mixed@test.com", 200);
+        requestReset("mixed@test.com", 429);
+
+        verify(emailService, times(2)).sendActivationEmail(anyString(), anyString(), anyString());
+        verify(emailService, times(1)).sendResetEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void requestReset_forInactiveAccount_doesNotConsumeTheActivationResendAllowance() throws Exception {
+        saveUser("victim@test.com", false);
+        for (int i = 0; i < 5; i++) {
+            requestReset("victim@test.com", 400);
+        }
+
+        resend("victim@test.com", 200);
+    }
+
+    @Test
+    void activateAccount_whenCodeAlreadyUsed_countsAsWrongTryAndEventuallyReturns429() throws Exception {
+        User user = saveUser("used1@test.com", false);
+        saveToken(user, "ABC123", TokenType.ACTIVATION, true, LocalDateTime.now().plusMinutes(30));
+
+        for (int i = 0; i < 5; i++) {
+            activate("used1@test.com", "ABC123", 400);
+        }
+
+        activate("used1@test.com", "ABC123", 429);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void activateAccount_concurrentWrongCodes_areAllCounted() throws Exception {
+        User user = saveUser("race@test.com", false);
+        ActivationToken token = saveToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(30));
+        int threads = 10;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        try {
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    ActivationRequest dto = new ActivationRequest("race@test.com", "WRONG1", "newPassword1", "newPassword1");
+                    return mockMvc.perform(post("/api/activation/activate")
+                                    .with(csrf())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(objectMapper.writeValueAsString(dto)))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            int badRequests = 0;
+            int tooMany = 0;
+            for (java.util.concurrent.Future<Integer> result : results) {
+                int code = result.get();
+                if (code == 400) {
+                    badRequests++;
+                } else if (code == 429) {
+                    tooMany++;
+                }
+            }
+
+            assertEquals(5, badRequests);
+            assertEquals(threads - 5, tooMany);
+            assertEquals(5, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
+        } finally {
+            pool.shutdown();
+            tokenRepository.deleteById(token.getId());
+            userRepository.deleteById(user.getId());
+        }
     }
 
     @Test

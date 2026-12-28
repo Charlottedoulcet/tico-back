@@ -65,15 +65,16 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void requestReset(String email) {
-        if (!rateLimiterService.tryConsume(email.toLowerCase())) {
-            throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
-        }
-
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new BadRequestException("Activa tu cuenta antes de resetear la contraseña");
+        }
+
+        // Only an email that will really be sent consumes the allowance shared with activation resends.
+        if (!rateLimiterService.tryConsume(email.toLowerCase())) {
+            throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
         }
 
         tokenRepository.invalidatePendingTokens(user.getId(), TokenType.RESET);
@@ -93,7 +94,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
     public void confirmReset(ResetPasswordConfirmRequest dto) {
         ActivationToken token = tokenRepository
-                .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.RESET)
+                .findFirstByUserEmailAndTypeOrderByCreatedAtDesc(dto.email(), TokenType.RESET)
                 .orElseThrow(() -> new ResourceNotFoundException("Token de reset", "email", dto.email()));
 
         if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
@@ -101,7 +102,7 @@ public class AuthServiceImpl implements AuthService {
                     "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
         }
 
-        if (token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+        if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
             token.setFailedAttempts(token.getFailedAttempts() + 1);
             tokenRepository.save(token);
             throw new BadRequestException("Los datos de confirmación no son válidos");

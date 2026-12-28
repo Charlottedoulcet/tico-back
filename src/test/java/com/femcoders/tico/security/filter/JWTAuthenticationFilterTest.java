@@ -259,6 +259,29 @@ class JWTAuthenticationFilterTest {
         }
 
         @Test
+        void emailLongerThanAnyValidAddress_returns401WithoutAuthenticatingOrStoringFailures() throws Exception {
+            String longEmail = "a".repeat(300) + "@test.com";
+
+            MockHttpServletResponse response = login(longEmail, "1.1.1.1");
+
+            assertThat(response.getStatus()).isEqualTo(401);
+            org.mockito.Mockito.verifyNoInteractions(authenticationManager);
+        }
+
+        @Test
+        void unexpectedErrorWhileAuthenticating_doesNotKeepTheAttemptRunning() throws Exception {
+            org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                    .when(authenticationManager).authenticate(any());
+            for (int i = 0; i < 6; i++) {
+                assertThatThrownBy(() -> login("ana@test.com", "1.1.1.1"))
+                        .hasRootCauseInstanceOf(IllegalStateException.class);
+            }
+
+            stubWrongPassword();
+            assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(401);
+        }
+
+        @Test
         void successfulLoginBeforeFifthFailure_resetsTheCount() throws Exception {
             stubWrongPassword();
             for (int i = 0; i < 4; i++) {

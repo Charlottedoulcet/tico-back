@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -27,6 +28,7 @@ import jakarta.servlet.http.HttpServletResponse;
 public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilter {
 
   private static final String LOGIN_KEY_ATTRIBUTE = "loginAttemptKey";
+  private static final int MAX_EMAIL_LENGTH = 254;
 
   private static class LoginBlockedException extends AuthenticationException {
     LoginBlockedException(String message) {
@@ -58,16 +60,26 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
 
       String email = loginRequest.email() == null ? "" : loginRequest.email().toLowerCase();
       String key = email + "|" + request.getRemoteAddr();
-      request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
-      if (rateLimiterService.isBlocked(key)) {
+      if (email.length() > MAX_EMAIL_LENGTH) {
+        throw new BadCredentialsException("Credenciales incorrectas");
+      }
+      if (!rateLimiterService.tryAcquireLoginAttempt(key)) {
         throw new LoginBlockedException("Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo");
       }
+      request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
 
       Authentication authentication = new UsernamePasswordAuthenticationToken(
           loginRequest.email(),
           loginRequest.password());
 
-      return authenticationManager.authenticate(authentication);
+      try {
+        return authenticationManager.authenticate(authentication);
+      } catch (AuthenticationException e) {
+        throw e;
+      } catch (RuntimeException e) {
+        rateLimiterService.release(key);
+        throw e;
+      }
 
     } catch (IOException e) {
       throw new AuthenticationServiceException("Error de lectura al identificar", e);

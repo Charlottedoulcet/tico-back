@@ -36,7 +36,7 @@ public class ActivationServiceImpl implements ActivationService {
   @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
   public void activateAccount(ActivationRequest dto) {
     ActivationToken token = tokenRepository
-        .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.ACTIVATION)
+        .findFirstByUserEmailAndTypeOrderByCreatedAtDesc(dto.email(), TokenType.ACTIVATION)
         .orElseThrow(() -> new ResourceNotFoundException("Token", "email", dto.email()));
 
     if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
@@ -44,7 +44,7 @@ public class ActivationServiceImpl implements ActivationService {
           "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
     }
 
-    if (token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+    if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
       token.setFailedAttempts(token.getFailedAttempts() + 1);
       tokenRepository.save(token);
       throw new BadRequestException("Los datos de activación no son válidos");

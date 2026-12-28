@@ -5,10 +5,13 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
+
+import jakarta.persistence.LockModeType;
 
 import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.enums.TokenType;
@@ -16,6 +19,13 @@ import com.femcoders.tico.enums.TokenType;
 public interface ActivationTokenRepository extends JpaRepository<ActivationToken, Long> {
 
   Optional<ActivationToken> findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(String email, TokenType type);
+
+  /**
+   * Latest token of the user, used or not, locked for update so concurrent code attempts are counted one
+   * after another. Must run inside a transaction.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<ActivationToken> findFirstByUserEmailAndTypeOrderByCreatedAtDesc(String email, TokenType type);
 
   List<ActivationToken> findAllByUsedTrueOrExpiresAtBefore(LocalDateTime now);
 
