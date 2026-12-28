@@ -22,6 +22,7 @@ public interface UserMapper {
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "isActive", ignore = true)
+    @Mapping(target = "deactivated", ignore = true)
     void updateEntity(UpdateUserRequest dto, @MappingTarget User entity);
 
     User toEntity(AdminCreateUserRequest dto);

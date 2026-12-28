@@ -96,7 +96,7 @@ public class UserServiceImpl implements UserService {
 
                     return new UserResponse(
                             base.id(), base.name(), base.email(),
-                            base.roles(), base.isActive(), open, base.createdAt());
+                            base.roles(), base.isActive(), open, base.createdAt(), base.deactivated());
                 });
     }
 
@@ -116,7 +116,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public Page<UserResponse> getAllAdmins(Pageable pageable) {
-        return userRepository.findByRolesContainingAndIsActiveTrue(UserRole.ADMIN, pageable)
+        return userRepository.findByRolesContainingAndIsActiveTrueAndDeactivatedFalse(UserRole.ADMIN, pageable)
                 .map(userMapper::toResponseDTO);
     }
 
@@ -162,7 +162,7 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
 
-        boolean isCurrentlyActive = Boolean.TRUE.equals(user.getIsActive());
+        boolean isCurrentlyActive = !Boolean.TRUE.equals(user.getDeactivated());
 
         if (currentUser.getId().equals(id) && isCurrentlyActive) {
             throw new BadRequestException("No puedes desactivar tu propia cuenta");
@@ -186,7 +186,8 @@ public class UserServiceImpl implements UserService {
                     }
                     User newOwner = userRepository.findByEmail(reassignEmail)
                             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
-                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || !newOwner.getRoles().contains(UserRole.ADMIN)) {
+                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
+                            || !newOwner.getRoles().contains(UserRole.ADMIN)) {
                         throw new BadRequestException("El usuario destino debe ser un administrador activo.");
                     }
                     assignedTickets.forEach(t -> {
@@ -204,7 +205,8 @@ public class UserServiceImpl implements UserService {
                 if (reassignEmail != null && !reassignEmail.isBlank()) {
                     User newOwner = userRepository.findByEmail(reassignEmail)
                             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
-                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || !newOwner.getRoles().contains(UserRole.EMPLOYEE)) {
+                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
+                            || !newOwner.getRoles().contains(UserRole.EMPLOYEE)) {
                         throw new BadRequestException("El usuario destino debe ser un empleado activo.");
                     }
                     List<Ticket> createdTickets = ticketRepository.findByCreatedByIdAndStatusNot(id, TicketStatus.CLOSED);
@@ -217,7 +219,7 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        user.setIsActive(!isCurrentlyActive);
+        user.setDeactivated(isCurrentlyActive);
         return userMapper.toResponseDTO(userRepository.save(user));
     }
 }

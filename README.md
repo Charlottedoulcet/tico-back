@@ -410,6 +410,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | email        | VARCHAR   | Email único (login)                |
 | passwordHash | VARCHAR   | BCrypt                             |
 | isActive     | BOOLEAN   | `false` hasta activación por email |
+| deactivated  | BOOLEAN   | `true` si un admin desactivó la cuenta (no cambia `isActive`) |
 | createdAt    | TIMESTAMP | Auto-generado                      |
 | updatedAt    | TIMESTAMP | Auto-actualizado                   |
 

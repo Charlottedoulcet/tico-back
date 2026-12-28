@@ -10,7 +10,8 @@ public record UserResponse(
         Set<String> roles,
         Boolean isActive,
         long openTickets,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Boolean deactivated
         ) {
 
 }

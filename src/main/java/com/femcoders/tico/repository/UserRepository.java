@@ -18,7 +18,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     public Page<User> findByRolesContaining(UserRole role, Pageable pageable);
 
-    public Page<User> findByRolesContainingAndIsActiveTrue(UserRole role, Pageable pageable);
+    public Page<User> findByRolesContainingAndIsActiveTrueAndDeactivatedFalse(UserRole role, Pageable pageable);
 
     public long countByRolesContaining(UserRole role);
 }
