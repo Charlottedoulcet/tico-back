@@ -5,9 +5,12 @@ import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +40,12 @@ class ActivationServiceImplTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock
+    private RateLimiterService rateLimiterService;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private ActivationServiceImpl activationService;
@@ -77,6 +86,16 @@ class ActivationServiceImplTest {
 
         verify(tokenRepository).save(validToken);
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void activateAccount_locksAndReloadsTheTokenBeforeCountingAttempts() {
+        stubToken();
+        when(passwordEncoder.encode("password123")).thenReturn("hashed_password");
+
+        activationService.activateAccount(new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123"));
+
+        verify(entityManager).refresh(validToken, LockModeType.PESSIMISTIC_WRITE);
     }
 
     @Test
@@ -140,6 +159,7 @@ class ActivationServiceImplTest {
 
     @Test
     void resendCode_whenAccountInactive_invalidatesOldTokensAndSendsEmail() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
         when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");
@@ -158,5 +178,131 @@ class ActivationServiceImplTest {
         assertEquals(6, code.length());
 
         verify(tokenRepository).save(any(ActivationToken.class));
+    }
+
+    // ── Intentos fallidos de código ──────────────────────────────────────────
+
+    private void stubToken() {
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@tico.com", TokenType.ACTIVATION))
+                .thenReturn(Optional.of(validToken));
+    }
+
+    @Test
+    void activateAccount_whenCodeIsWrong_incrementsFailedAttemptsAndSavesToken() {
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "WRONG1", "password123", "password123");
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(tokenRepository).save(validToken);
+        assertFalse(user.getIsActive());
+    }
+
+    @Test
+    void activateAccount_whenTokenExpired_incrementsFailedAttempts() {
+        validToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(tokenRepository).save(validToken);
+    }
+
+    @Test
+    void activateAccount_whenFifthWrongCode_stillThrowsBadRequestAndCountsFive() {
+        validToken.setFailedAttempts(4);
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "WRONG1", "password123", "password123");
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
+
+        assertEquals(5, validToken.getFailedAttempts());
+    }
+
+    @Test
+    void activateAccount_whenTokenAlreadyUsed_incrementsFailedAttemptsAndStaysBadRequest() {
+        validToken.setUsed(true);
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(dto));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(tokenRepository).save(validToken);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void activateAccount_whenFourFailuresAndCorrectCode_activatesAccount() {
+        validToken.setFailedAttempts(4);
+        stubToken();
+        when(passwordEncoder.encode("password123")).thenReturn("hashed_password");
+
+        activationService.activateAccount(new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123"));
+
+        assertTrue(user.getIsActive());
+    }
+
+    @Test
+    void activateAccount_whenFiveFailuresAndCorrectCode_throwsRateLimitAndStaysInactive() {
+        validToken.setFailedAttempts(5);
+        stubToken();
+        ActivationRequest dto = new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123");
+
+        RateLimitException ex = assertThrows(RateLimitException.class, () -> activationService.activateAccount(dto));
+
+        assertTrue(ex.getMessage().toLowerCase().contains("espera"));
+        assertTrue(ex.getMessage().toLowerCase().contains("código"));
+        assertFalse(user.getIsActive());
+        assertFalse(validToken.isUsed());
+        verify(userRepository, never()).save(any());
+    }
+
+    // ── Límite de emails ─────────────────────────────────────────────────────
+
+    @Test
+    void resendCode_whenRateLimitExceeded_throwsRateLimitAndCreatesNothing() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
+        lenient().when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+
+        RateLimitException ex = assertThrows(RateLimitException.class, () -> activationService.resendCode("ana@tico.com"));
+
+        assertTrue(ex.getMessage().contains("Espera"));
+        verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+    }
+
+    @Test
+    void resendCode_whenMixedCaseEmail_usesLowercaseKeyForLimit() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
+        lenient().when(userRepository.findByEmail(any())).thenReturn(Optional.of(user));
+
+        assertThrows(RateLimitException.class, () -> activationService.resendCode("Ana@Tico.com"));
+
+        verify(rateLimiterService).tryConsume("ana@tico.com");
+    }
+
+    @Test
+    void resendCode_whenWithinLimit_sendsEmailAndNewTokenStartsWithZeroFailures() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+
+        activationService.resendCode("ana@tico.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        assertEquals(0, captor.getValue().getFailedAttempts());
+        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), anyString());
+    }
+
+    @Test
+    void generateCodeAndSaveToken_doesNotConsumeEmailLimit() {
+        activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION);
+
+        verify(rateLimiterService, never()).tryConsume(any());
     }
 }

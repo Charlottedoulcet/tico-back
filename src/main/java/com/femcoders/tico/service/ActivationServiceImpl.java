@@ -7,6 +7,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 
 import com.femcoders.tico.dto.request.ActivationRequest;
@@ -14,6 +16,7 @@ import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
@@ -22,23 +25,37 @@ import com.femcoders.tico.repository.UserRepository;
 @RequiredArgsConstructor
 public class ActivationServiceImpl implements ActivationService {
 
+  private static final int MAX_FAILED_ATTEMPTS = 5;
   private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   private final ActivationTokenRepository tokenRepository;
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
   private final EmailService emailService;
+  private final RateLimiterService rateLimiterService;
+  private final EntityManager entityManager;
 
   @Override
-  @Transactional
+  @Transactional(noRollbackFor = { BadRequestException.class, RateLimitException.class })
   public void activateAccount(ActivationRequest dto) {
     ActivationToken token = tokenRepository
         .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(dto.email(), TokenType.ACTIVATION)
         .orElseThrow(() -> new ResourceNotFoundException("Token", "email", dto.email()));
+    // Row lock and reload, so concurrent code attempts are counted one after another.
+    entityManager.refresh(token, LockModeType.PESSIMISTIC_WRITE);
 
-    if (token.getExpiresAt().isBefore(LocalDateTime.now())
-        || !token.getCode().equals(dto.code())
-        || !dto.password().equals(dto.confirmPassword())) {
+    if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
+      throw new RateLimitException(
+          "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
+    }
+
+    if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+      token.setFailedAttempts(token.getFailedAttempts() + 1);
+      tokenRepository.save(token);
+      throw new BadRequestException("Los datos de activación no son válidos");
+    }
+
+    if (!dto.password().equals(dto.confirmPassword())) {
       throw new BadRequestException("Los datos de activación no son válidos");
     }
 
@@ -59,6 +76,10 @@ public class ActivationServiceImpl implements ActivationService {
 
     if (Boolean.TRUE.equals(user.getIsActive())) {
       throw new IllegalStateException("La cuenta ya está activada");
+    }
+
+    if (!rateLimiterService.tryConsume(email.toLowerCase())) {
+      throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
     }
 
     tokenRepository.invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);

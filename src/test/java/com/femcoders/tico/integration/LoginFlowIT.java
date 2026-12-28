@@ -71,6 +71,64 @@ class LoginFlowIT {
                 .andExpect(status().isUnauthorized());
     }
 
+    private org.springframework.test.web.servlet.request.RequestPostProcessor fromIp(String ip) {
+        return request -> {
+            request.setRemoteAddr(ip);
+            return request;
+        };
+    }
+
+    private org.springframework.test.web.servlet.ResultActions login(String email, String password, String ip)
+            throws Exception {
+        return mockMvc.perform(post("/login")
+                .with(fromIp(ip))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"));
+    }
+
+    @Test
+    void login_afterFiveFailures_sixthTryReturns429WithWaitMessage() throws Exception {
+        saveActiveUser("limit1@test.com", "Password1!", UserRole.EMPLOYEE);
+
+        for (int i = 0; i < 5; i++) {
+            login("limit1@test.com", "bad-pass", "10.0.0.1").andExpect(status().isUnauthorized());
+        }
+
+        login("limit1@test.com", "bad-pass", "10.0.0.1")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.mensaje").value(org.hamcrest.Matchers.containsString("15 minutos")));
+    }
+
+    @Test
+    void login_whileBlocked_correctPasswordReturns429_butOtherEmailAndOtherIpAreNotBlocked() throws Exception {
+        saveActiveUser("limit2@test.com", "Password1!", UserRole.EMPLOYEE);
+        saveActiveUser("limit3@test.com", "Password1!", UserRole.EMPLOYEE);
+
+        for (int i = 0; i < 5; i++) {
+            login("limit2@test.com", "bad-pass", "10.0.0.2").andExpect(status().isUnauthorized());
+        }
+
+        login("limit2@test.com", "Password1!", "10.0.0.2").andExpect(status().isTooManyRequests());
+        login("limit3@test.com", "Password1!", "10.0.0.2").andExpect(status().isOk());
+        login("limit2@test.com", "Password1!", "10.0.0.3").andExpect(status().isOk());
+    }
+
+    @Test
+    void login_successBeforeFifthFailure_resetsFailureCount() throws Exception {
+        saveActiveUser("limit4@test.com", "Password1!", UserRole.EMPLOYEE);
+
+        for (int i = 0; i < 4; i++) {
+            login("limit4@test.com", "bad-pass", "10.0.0.4").andExpect(status().isUnauthorized());
+        }
+        login("limit4@test.com", "Password1!", "10.0.0.4").andExpect(status().isOk());
+
+        for (int i = 0; i < 4; i++) {
+            login("limit4@test.com", "bad-pass", "10.0.0.4").andExpect(status().isUnauthorized());
+        }
+        login("limit4@test.com", "Password1!", "10.0.0.4").andExpect(status().isOk());
+    }
+
     private void saveActiveUser(String email, String rawPassword, UserRole role) {
         User user = new User();
         user.setName("Test User");

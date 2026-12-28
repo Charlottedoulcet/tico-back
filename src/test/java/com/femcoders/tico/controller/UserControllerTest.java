@@ -31,6 +31,7 @@ import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.CustomAuthenticationManager;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.security.SecurityConfig;
+import com.femcoders.tico.service.RateLimiterService;
 import com.femcoders.tico.service.UserService;
 
 
@@ -50,6 +51,7 @@ class UserControllerTest {
     @MockitoBean private UserService userService;
     @MockitoBean private CustomAuthenticationManager customAuthenticationManager;
     @MockitoBean private JwtTokenService jwtTokenService;
+    @MockitoBean private RateLimiterService rateLimiterService;
     @MockitoBean private JpaMetamodelMappingContext jpaMetamodelMappingContext;
 
     @Autowired private MockMvc mockMvc;

@@ -6,6 +6,7 @@ import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.CustomAuthenticationManager;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.service.ActivationService;
+import com.femcoders.tico.service.RateLimiterService;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
@@ -44,6 +45,9 @@ class ActivationControllerTest {
 
     @MockitoBean
     private JwtTokenService jwtTokenService;
+
+    @MockitoBean
+    private RateLimiterService rateLimiterService;
 
     @MockitoBean
     private JpaMetamodelMappingContext jpaMetamodelMappingContext;
