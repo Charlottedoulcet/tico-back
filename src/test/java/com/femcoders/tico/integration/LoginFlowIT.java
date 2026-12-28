@@ -304,6 +304,33 @@ class LoginFlowIT {
     }
 
     @Test
+    void should_refuse_stale_user_save_and_keep_new_password_when_reset_confirmed_in_between() throws Exception {
+        User user = saveActiveUser("s11@test.com", "Password1!", UserRole.EMPLOYEE);
+        saveResetToken(user, "ABC123");
+        entityManager.flush();
+        entityManager.clear();
+        User stale = userRepository.findById(user.getId()).orElseThrow();
+        entityManager.detach(stale);
+
+        mockMvc.perform(post("/api/auth/password/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"s11@test.com\",\"code\":\"ABC123\","
+                        + "\"password\":\"NewPassword1!\",\"confirmPassword\":\"NewPassword1!\"}"))
+                .andExpect(status().is2xxSuccessful());
+        entityManager.flush();
+
+        stale.getRoles().add(UserRole.ADMIN);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.orm.ObjectOptimisticLockingFailureException.class,
+                () -> userRepository.saveAndFlush(stale));
+        entityManager.clear();
+
+        User reloaded = userRepository.findById(user.getId()).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches("NewPassword1!", reloaded.getPasswordHash()));
+        org.junit.jupiter.api.Assertions.assertFalse(reloaded.getRoles().contains(UserRole.ADMIN));
+    }
+
+    @Test
     void should_return_401_when_token_has_valid_signature_but_no_session_version() throws Exception {
         saveActiveUser("s9@test.com", "Password1!", UserRole.EMPLOYEE);
         String token = JWT.create()
