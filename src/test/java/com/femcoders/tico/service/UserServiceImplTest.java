@@ -403,6 +403,24 @@ class UserServiceImplTest {
     }
 
     @Test
+    void getAllUsers_keepsDeactivatedFlagInTheResponse() {
+        Pageable pageable = Pageable.unpaged();
+        user.setDeactivated(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        UserResponse deactivatedResponse = new UserResponse(1L, "Ana García", "ana@tico.com",
+                Set.of("EMPLOYEE"), true, 0L, LocalDateTime.now(), true);
+        when(ticketRepository.countOpenTicketsPerUser()).thenReturn(List.of());
+        when(ticketRepository.countOpenTicketsPerAdmin()).thenReturn(List.of());
+        when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(user)));
+        when(userMapper.toResponseDTO(user)).thenReturn(deactivatedResponse);
+
+        Page<UserResponse> result = userService.getAllUsers(pageable);
+
+        assertTrue(result.getContent().get(0).deactivated());
+        assertTrue(result.getContent().get(0).isActive());
+    }
+
+    @Test
     void getAllAdmins_excludesDeactivatedAdminsThroughTheRepositoryQuery() {
         Pageable pageable = Pageable.unpaged();
         User activeAdmin = admin(2L, true);
