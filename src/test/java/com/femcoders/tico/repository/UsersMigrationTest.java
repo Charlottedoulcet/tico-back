@@ -20,4 +20,14 @@ class UsersMigrationTest {
         assertTrue(sql.contains("alter table users add column deactivated boolean not null default false"));
         assertTrue(sql.contains("drop column deactivated"));
     }
+
+    @Test
+    void v4Migration_addsNotNullSessionVersionColumnDefaultZeroWithWayBack() throws Exception {
+        String sql = StreamUtils.copyToString(
+                new ClassPathResource("db/migration/V4__add_session_version_to_users.sql").getInputStream(),
+                StandardCharsets.UTF_8).toLowerCase().replaceAll("\\s+", " ");
+
+        assertTrue(sql.contains("alter table users add column session_version integer not null default 0"));
+        assertTrue(sql.contains("drop column session_version"));
+    }
 }

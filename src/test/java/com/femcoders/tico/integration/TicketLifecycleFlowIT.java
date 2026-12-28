@@ -64,9 +64,9 @@ class TicketLifecycleFlowIT {
         employee = saveUser("employee@test.com", UserRole.EMPLOYEE);
         admin = saveUser("admin@test.com", UserRole.ADMIN);
         employeeToken = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
         adminToken = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
     }
 
     @Test

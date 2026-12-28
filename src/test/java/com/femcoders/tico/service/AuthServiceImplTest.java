@@ -190,6 +190,7 @@ class AuthServiceImplTest {
 
         assertTrue(token.isUsed());
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+        verify(userRepository).incrementSessionVersion(1L);
         verify(userRepository).save(mockUser);
         verify(entityManager).refresh(token, LockModeType.PESSIMISTIC_WRITE);
     }
@@ -208,6 +209,7 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
     }
 
     @Test
@@ -224,6 +226,7 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
     }
 
     @Test
@@ -240,6 +243,7 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
     }
 
     // ── Intentos fallidos de código ──────────────────────────────────────────

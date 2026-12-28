@@ -71,9 +71,9 @@ class TicketMessageFlowIT {
         employee = saveUser("employee@test.com", UserRole.EMPLOYEE);
         admin = saveUser("admin@test.com", UserRole.ADMIN);
         employeeToken = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
         adminToken = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
     }
 
     @Test
@@ -113,7 +113,7 @@ class TicketMessageFlowIT {
 
         User otherEmployee = saveUser("other@test.com", UserRole.EMPLOYEE);
         String otherToken = jwtTokenService.createToken(
-                otherEmployee.getEmail(), otherEmployee.getId(), Set.of("ROLE_EMPLOYEE"));
+                otherEmployee.getEmail(), otherEmployee.getId(), Set.of("ROLE_EMPLOYEE"), otherEmployee.getSessionVersion());
 
         String msg = body(ticketId, "Intentando escribir en ticket ajeno.", null);
 
@@ -130,7 +130,7 @@ class TicketMessageFlowIT {
 
         User otherAdmin = saveUser("other.admin@test.com", UserRole.ADMIN);
         String otherAdminToken = jwtTokenService.createToken(
-                otherAdmin.getEmail(), otherAdmin.getId(), Set.of("ROLE_ADMIN"));
+                otherAdmin.getEmail(), otherAdmin.getId(), Set.of("ROLE_ADMIN"), otherAdmin.getSessionVersion());
 
         String msg = body(ticketId, "Admin no asignado intentando escribir.", null);
 
@@ -220,7 +220,7 @@ class TicketMessageFlowIT {
         roleless.setIsActive(true);
         roleless = userRepository.save(roleless);
         String rolelessToken = jwtTokenService.createToken(
-                roleless.getEmail(), roleless.getId(), Set.of());
+                roleless.getEmail(), roleless.getId(), Set.of(), roleless.getSessionVersion());
         long before = ticketMessageRepository
                 .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, Pageable.unpaged())
                 .getTotalElements();

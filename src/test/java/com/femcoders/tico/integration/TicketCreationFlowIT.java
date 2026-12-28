@@ -54,7 +54,7 @@ class TicketCreationFlowIT {
     void createTicket_withValidData_returns201AndTicketSavedInDB() throws Exception {
         User employee = saveUser("elena@test.com", UserRole.EMPLOYEE);
         String token = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
 
         TicketCreateRequest dto = new TicketCreateRequest(
                 "Mi impresora no funciona",
@@ -99,7 +99,7 @@ class TicketCreationFlowIT {
     void createTicket_withBlankTitle_returns400() throws Exception {
         User employee = saveUser("mario@test.com", UserRole.EMPLOYEE);
         String token = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
 
         TicketCreateRequest dto = new TicketCreateRequest(
                 "",
@@ -118,7 +118,7 @@ class TicketCreationFlowIT {
     void createTicket_withTitleTooShort_returns400() throws Exception {
         User employee = saveUser("lucia@test.com", UserRole.EMPLOYEE);
         String token = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
 
         TicketCreateRequest dto = new TicketCreateRequest(
                 "Bug",

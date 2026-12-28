@@ -14,6 +14,7 @@ import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.filter.JWTAuthenticationFilter;
 import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
 
+import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.service.RateLimiterService;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,15 +28,18 @@ public class SecurityConfig {
         private final CorsConfigurationSource corsConfigurationSource;
         private final JwtTokenService jwtTokenService;
         private final RateLimiterService rateLimiterService;
+        private final UserRepository userRepository;
         private final ExceptionResponseBuilder exceptionResponseBuilder;
 
         public SecurityConfig(CustomAuthenticationManager customAuthenticationManager,
                         CorsConfigurationSource corsConfigurationSource,
                         JwtTokenService jwtTokenService,
                         RateLimiterService rateLimiterService,
+                        UserRepository userRepository,
                         ExceptionResponseBuilder exceptionResponseBuilder) {
                 this.customAuthenticationManager = customAuthenticationManager;
                 this.corsConfigurationSource = corsConfigurationSource;
+                this.userRepository = userRepository;
                 this.jwtTokenService = jwtTokenService;
                 this.rateLimiterService = rateLimiterService;
                 this.exceptionResponseBuilder = exceptionResponseBuilder;
@@ -64,7 +68,7 @@ public class SecurityConfig {
                                                 .anyRequest().authenticated())
                                 .addFilter(authenticationFilter)
                                 .addFilterAfter(
-                                                new JWTAuthorizationFilter(customAuthenticationManager, jwtTokenService),
+                                                new JWTAuthorizationFilter(customAuthenticationManager, jwtTokenService, userRepository),
                                                 JWTAuthenticationFilter.class)
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))

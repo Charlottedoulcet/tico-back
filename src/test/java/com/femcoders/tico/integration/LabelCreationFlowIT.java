@@ -46,7 +46,7 @@ class LabelCreationFlowIT {
     void createLabel_asAdmin_withValidData_returns201AndLabelSavedInDB() throws Exception {
         User admin = saveUser("admin@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         LabelRequest dto = new LabelRequest("Urgente", "#FF5733");
 
@@ -69,7 +69,7 @@ class LabelCreationFlowIT {
     void createLabel_asEmployee_returns403() throws Exception {
         User employee = saveUser("employee@test.com", UserRole.EMPLOYEE);
         String token = jwtTokenService.createToken(
-                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"));
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
 
         LabelRequest dto = new LabelRequest("Bloqueado", "#AABBCC");
 
@@ -94,7 +94,7 @@ class LabelCreationFlowIT {
     void createLabel_withInvalidColorFormat_returns400() throws Exception {
         User admin = saveUser("admin2@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         LabelRequest dto = new LabelRequest("Color malo", "rojo");
 
@@ -109,7 +109,7 @@ class LabelCreationFlowIT {
     void createLabel_withDuplicateName_returns500() throws Exception {
         User admin = saveUser("admin3@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
-                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"));
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
 
         Label existing = new Label();
         existing.setName("Duplicado");

@@ -23,6 +23,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -57,6 +58,16 @@ public class User {
 
     @Column(name = "deactivated", nullable = false)
     private Boolean deactivated = false;
+
+    // Not updatable: only the atomic increment query changes it, so a stale save cannot undo a bump.
+    @Column(name = "session_version", nullable = false, updatable = false)
+    private Integer sessionVersion = 0;
+
+    // Optimistic lock: a save of a stale copy fails instead of restoring an old password hash or roles.
+    // Null until the first insert; the database default covers rows that already exist.
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
 
     @CreationTimestamp
     @Column(updatable = false, nullable = false)
