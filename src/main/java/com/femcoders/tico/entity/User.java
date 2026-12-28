@@ -55,6 +55,9 @@ public class User {
     @Column(name = "is_active")
     private Boolean isActive = false;
 
+    @Column(name = "deactivated", nullable = false)
+    private Boolean deactivated = false;
+
     @CreationTimestamp
     @Column(updatable = false, nullable = false)
     private LocalDateTime createdAt;

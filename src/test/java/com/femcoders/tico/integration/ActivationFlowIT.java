@@ -362,6 +362,79 @@ class ActivationFlowIT {
         }
     }
 
+    @Test
+    void resendCode_forDeactivatedUser_returns404LikeUnknownEmailAndSendsNothing() throws Exception {
+        User user = saveUser("off@test.com", false);
+        user.setDeactivated(true);
+        userRepository.save(user);
+
+        resend("off@test.com", 404);
+        resend("nobody@test.com", 404);
+
+        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
+                "off@test.com", TokenType.ACTIVATION).isEmpty());
+    }
+
+    @Test
+    void activateAccount_forDeactivatedUserWithValidCode_returns404AndChangesNothing() throws Exception {
+        User user = saveUser("off2@test.com", false);
+        user.setDeactivated(true);
+        userRepository.save(user);
+        ActivationToken token = saveToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(30));
+
+        activate("off2@test.com", "ABC123", 404);
+
+        User after = userRepository.findByEmail("off2@test.com").orElseThrow();
+        assertFalse(after.getIsActive());
+        assertEquals("hashed_temp", after.getPasswordHash());
+        assertEquals(0, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
+    }
+
+    @Test
+    void neverActivatedUser_afterReactivation_canResendCodeAndActivate() throws Exception {
+        User user = saveUser("back@test.com", false);
+        user.setDeactivated(true);
+        userRepository.save(user);
+        user.setDeactivated(false);
+        userRepository.save(user);
+
+        resend("back@test.com", 200);
+        activate("back@test.com", tokenRepository
+                .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("back@test.com", TokenType.ACTIVATION)
+                .orElseThrow().getCode(), 200);
+
+        assertTrue(userRepository.findByEmail("back@test.com").orElseThrow().getIsActive());
+    }
+
+    @Test
+    void requestReset_forDeactivatedUser_returns400AndSendsNothing() throws Exception {
+        User user = saveUser("off3@test.com", true);
+        user.setDeactivated(true);
+        userRepository.save(user);
+
+        requestReset("off3@test.com", 400);
+
+        verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void confirmReset_forUserDeactivatedAfterRequestingCode_returns404AndPasswordUnchanged() throws Exception {
+        User user = saveUser("off4@test.com", true);
+        saveToken(user, "RST123", TokenType.RESET, false, LocalDateTime.now().plusMinutes(30));
+        user.setDeactivated(true);
+        userRepository.save(user);
+
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("off4@test.com", "RST123", "newPassword1", "newPassword1");
+        mockMvc.perform(post("/api/auth/password/confirm")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isNotFound());
+
+        assertEquals("hashed_temp", userRepository.findByEmail("off4@test.com").orElseThrow().getPasswordHash());
+    }
+
     private User saveUser(String email, boolean active) {
         User user = new User();
         user.setName("Test User");

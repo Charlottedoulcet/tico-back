@@ -64,6 +64,32 @@ class LoginFlowIT {
     }
 
     @Test
+    void login_withDeactivatedButActivatedUserAndCorrectPassword_returns401() throws Exception {
+        User user = saveActiveUser("off@test.com", "Password1!", UserRole.EMPLOYEE);
+        user.setDeactivated(true);
+        userRepository.save(user);
+
+        mockMvc.perform(post("/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"off@test.com\",\"password\":\"Password1!\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void login_afterReactivationOfActivatedUser_returns200() throws Exception {
+        User user = saveActiveUser("again@test.com", "Password1!", UserRole.EMPLOYEE);
+        user.setDeactivated(true);
+        userRepository.save(user);
+        user.setDeactivated(false);
+        userRepository.save(user);
+
+        mockMvc.perform(post("/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"again@test.com\",\"password\":\"Password1!\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void login_withNonExistentEmail_returns401() throws Exception {
         mockMvc.perform(post("/login")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -129,14 +155,14 @@ class LoginFlowIT {
         login("limit4@test.com", "Password1!", "10.0.0.4").andExpect(status().isOk());
     }
 
-    private void saveActiveUser(String email, String rawPassword, UserRole role) {
+    private User saveActiveUser(String email, String rawPassword, UserRole role) {
         User user = new User();
         user.setName("Test User");
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(rawPassword));
         user.setIsActive(true);
         user.getRoles().add(role);
-        userRepository.save(user);
+        return userRepository.save(user);
     }
 
     private void saveInactiveUser(String email, String rawPassword) {

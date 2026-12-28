@@ -44,6 +44,10 @@ public class ActivationServiceImpl implements ActivationService {
     // Row lock and reload, so concurrent code attempts are counted one after another.
     entityManager.refresh(token, LockModeType.PESSIMISTIC_WRITE);
 
+    if (Boolean.TRUE.equals(token.getUser().getDeactivated())) {
+      throw new ResourceNotFoundException("Token", "email", dto.email());
+    }
+
     if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
       throw new RateLimitException(
           "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
@@ -73,6 +77,10 @@ public class ActivationServiceImpl implements ActivationService {
   public void resendCode(String email) {
     User user = userRepository.findByEmail(email)
         .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
+
+    if (Boolean.TRUE.equals(user.getDeactivated())) {
+      throw new ResourceNotFoundException("Usuario", "email", email);
+    }
 
     if (Boolean.TRUE.equals(user.getIsActive())) {
       throw new IllegalStateException("La cuenta ya está activada");

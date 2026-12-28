@@ -20,6 +20,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -76,7 +79,7 @@ class UserServiceImplTest {
         user.setEmail("ana@tico.com");
         user.setIsActive(false);
 
-        mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com", Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now());
+        mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com", Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false);
         createRequest = new AdminCreateUserRequest("Ana García", "ana@tico.com", Set.of(com.femcoders.tico.enums.UserRole.EMPLOYEE));
     }
 
@@ -247,25 +250,187 @@ class UserServiceImplTest {
         assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
     }
 
+    private User admin(long id, boolean active) {
+        User u = new User();
+        u.setId(id);
+        u.setIsActive(active);
+        u.setRoles(Set.of(UserRole.ADMIN));
+        return u;
+    }
+
+    private void stubToggle(User current, User target) {
+        when(authService.getAuthenticatedUser()).thenReturn(current);
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+    }
+
     @Test
-    void toggleUserActive_whenActivatingInactiveUser_returnsUpdatedUser() {
-        User currentUser = new User();
-        currentUser.setId(2L);
-        currentUser.setIsActive(true);
-        currentUser.setRoles(Set.of(UserRole.ADMIN));
-
-        user.setIsActive(false); // el user del @BeforeEach
+    void toggleUserActive_whenDeactivatingActivatedUser_setsDeactivatedAndKeepsIsActive() {
+        user.setIsActive(true);
         user.setRoles(Set.of(UserRole.EMPLOYEE));
+        stubToggle(admin(2L, true), user);
 
+        userService.toggleUserActive(1L, null);
+
+        assertTrue(user.getDeactivated());
+        assertTrue(user.getIsActive());
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingNeverActivatedUser_setsDeactivatedAndKeepsIsActiveFalse() {
+        user.setIsActive(false);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        stubToggle(admin(2L, true), user);
+
+        userService.toggleUserActive(1L, null);
+
+        assertTrue(user.getDeactivated());
+        assertFalse(user.getIsActive());
+    }
+
+    @Test
+    void toggleUserActive_whenReactivatingUserWhoHadActivated_clearsDeactivatedAndKeepsIsActive() {
+        user.setIsActive(true);
+        user.setDeactivated(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        stubToggle(admin(2L, true), user);
+
+        userService.toggleUserActive(1L, null);
+
+        assertFalse(user.getDeactivated());
+        assertTrue(user.getIsActive());
+    }
+
+    @Test
+    void toggleUserActive_whenReactivatingNeverActivatedUser_doesNotMarkThemActive() {
+        user.setIsActive(false);
+        user.setDeactivated(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        stubToggle(admin(2L, true), user);
+
+        userService.toggleUserActive(1L, null);
+
+        assertFalse(user.getDeactivated());
+        assertFalse(user.getIsActive());
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingOwnNeverActivatedAccount_throwsBadRequestException() {
+        User currentUser = admin(1L, false);
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(currentUser));
+
+        assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, null));
+        assertFalse(currentUser.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingLastNeverActivatedAdmin_throwsConflictException() {
+        User targetAdmin = admin(1L, false);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+
+        assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
+        assertFalse(targetAdmin.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenNeverActivatedAdminHasOpenTickets_andNoReassignEmail_throwsConflictException() {
+        User targetAdmin = admin(1L, false);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+
+        assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
+        assertFalse(targetAdmin.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenReassignTargetAdminIsDeactivated_throwsBadRequestException() {
+        User targetAdmin = admin(1L, true);
+        User newOwner = admin(3L, true);
+        newOwner.setDeactivated(true);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
+
+        assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
+        assertFalse(targetAdmin.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenReassignTargetAdminIsNotActivated_throwsBadRequestException() {
+        User targetAdmin = admin(1L, true);
+        User newOwner = admin(3L, false);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
+
+        assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
+    }
+
+    @Test
+    void toggleUserActive_whenReassignTargetEmployeeIsDeactivated_throwsBadRequestException() {
+        user.setIsActive(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        User newOwner = new User();
+        newOwner.setId(3L);
+        newOwner.setIsActive(true);
+        newOwner.setDeactivated(true);
+        newOwner.setRoles(Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.save(user)).thenReturn(user);
-        when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
 
-        UserResponse result = userService.toggleUserActive(1L, null);
+        assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
+        assertFalse(user.getDeactivated());
+    }
 
-        assertNotNull(result);
-        verify(userRepository).save(user);
+    @Test
+    void getAllUsers_keepsDeactivatedFlagInTheResponse() {
+        Pageable pageable = Pageable.unpaged();
+        user.setDeactivated(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        UserResponse deactivatedResponse = new UserResponse(1L, "Ana García", "ana@tico.com",
+                Set.of("EMPLOYEE"), true, 0L, LocalDateTime.now(), true);
+        when(ticketRepository.countOpenTicketsPerUser()).thenReturn(List.of());
+        when(ticketRepository.countOpenTicketsPerAdmin()).thenReturn(List.of());
+        when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(user)));
+        when(userMapper.toResponseDTO(user)).thenReturn(deactivatedResponse);
+
+        Page<UserResponse> result = userService.getAllUsers(pageable);
+
+        assertTrue(result.getContent().get(0).deactivated());
+        assertTrue(result.getContent().get(0).isActive());
+    }
+
+    @Test
+    void getAllAdmins_excludesDeactivatedAdminsThroughTheRepositoryQuery() {
+        Pageable pageable = Pageable.unpaged();
+        User activeAdmin = admin(2L, true);
+        when(userRepository.findByRolesContainingAndIsActiveTrueAndDeactivatedFalse(UserRole.ADMIN, pageable))
+                .thenReturn(new PageImpl<>(List.of(activeAdmin)));
+        when(userMapper.toResponseDTO(activeAdmin)).thenReturn(mockResponse);
+
+        Page<UserResponse> result = userService.getAllAdmins(pageable);
+
+        assertEquals(1, result.getTotalElements());
     }
 
     @Test

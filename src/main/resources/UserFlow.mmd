@@ -125,7 +125,7 @@
         UEDIT --> UEDIT_OK[Usuario actualizado]
         UEDIT_OK --> ULIST
         ULIST --> UREACT_CHK{¿Usuario inactivo?}
-        UREACT_CHK -->|Sí| UREACT[Reactivar cuenta: isActive = true]
+        UREACT_CHK -->|Sí| UREACT[Reactivar cuenta: deactivated = false (isActive no cambia)]
         UREACT --> ULIST
         ULIST --> UELIM_CHK{Desactivar usuario?}
         UELIM_CHK -->|Último admin del sistema| UBLOCK[Bloqueado: no se puede dejar sin admins]

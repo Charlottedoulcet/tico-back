@@ -97,7 +97,7 @@ public class TicketServiceImpl implements TicketService {
                 User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
 
-                if (!Boolean.TRUE.equals(admin.getIsActive())) {
+                if (!Boolean.TRUE.equals(admin.getIsActive()) || Boolean.TRUE.equals(admin.getDeactivated())) {
                         throw new BadRequestException("No se puede asignar el ticket a un administrador inactivo");
                 }
 

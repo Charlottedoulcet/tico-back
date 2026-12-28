@@ -78,7 +78,7 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
 
-        if (!Boolean.TRUE.equals(user.getIsActive())) {
+        if (!Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
             throw new BadRequestException("Activa tu cuenta antes de resetear la contraseña");
         }
 
@@ -108,6 +108,10 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new ResourceNotFoundException("Token de reset", "email", dto.email()));
         // Row lock and reload, so concurrent code attempts are counted one after another.
         entityManager.refresh(token, LockModeType.PESSIMISTIC_WRITE);
+
+        if (Boolean.TRUE.equals(token.getUser().getDeactivated())) {
+            throw new ResourceNotFoundException("Token de reset", "email", dto.email());
+        }
 
         if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
             throw new RateLimitException(

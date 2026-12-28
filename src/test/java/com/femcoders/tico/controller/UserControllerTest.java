@@ -2,6 +2,7 @@ package com.femcoders.tico.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
@@ -62,7 +63,7 @@ class UserControllerTest {
     @BeforeEach
     void setUp() {
         mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now());
+                Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false);
     }
 
     @Test
@@ -133,10 +134,14 @@ class UserControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void toggleUserActive_whenValidRequest_returns200() throws Exception {
-        when(userService.toggleUserActive(any(), any())).thenReturn(mockResponse);
+        UserResponse deactivated = new UserResponse(1L, "Ana García", "ana@tico.com",
+                Set.of("EMPLOYEE"), true, 0L, LocalDateTime.now(), true);
+        when(userService.toggleUserActive(any(), any())).thenReturn(deactivated);
 
         mockMvc.perform(patch("/api/users/1/active")
                         .with(csrf()))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deactivated").value(true))
+                .andExpect(jsonPath("$.isActive").value(true));
     }
 }
