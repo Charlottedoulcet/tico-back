@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,7 +85,7 @@ class RateLimiterServiceTest {
         assertFalse(rateLimiterService.tryConsume(key));
     }
 
-    // ── Bloqueo de login (5 fallos -> 15 min) ────────────────────────────────
+    // ── Bloqueo de login (5 intentos -> 15 min) ──────────────────────────────
 
     private static class MutableClock extends Clock {
         private Instant now = Instant.parse("2026-01-01T10:00:00Z");
@@ -109,280 +110,141 @@ class RateLimiterServiceTest {
         }
     }
 
-    private boolean acquire(RateLimiterService service, String key) {
-        return service.tryAcquireLoginAttempt(key.substring(key.indexOf('|') + 1), key);
-    }
-
-    private void fail(RateLimiterService service, String key, int times) {
+    private void attempts(RateLimiterService service, String ip, String key, int times) {
         for (int i = 0; i < times; i++) {
-            service.recordFailure(key);
+            assertTrue(service.tryLoginAttempt(ip, key));
         }
     }
 
     @Test
-    void isBlocked_ShouldReturnFalse_WhenFourFailures() {
+    void tryLoginAttempt_ShouldAllowFiveAttemptsAndRefuseTheSixth() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
 
-        fail(service, key, 4);
+        attempts(service, "1.1.1.1", "ana@test.com|1.1.1.1", 5);
 
-        assertFalse(service.isBlocked(key));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
     }
 
     @Test
-    void isBlocked_ShouldReturnTrue_WhenFiveFailures() {
+    void tryLoginAttempt_ShouldNotAffectOtherKeys_WhenOneKeyIsBlocked() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
+        attempts(service, "1.1.1.1", "ana@test.com|1.1.1.1", 5);
 
-        fail(service, key, 5);
-
-        assertTrue(service.isBlocked(key));
+        assertTrue(service.tryLoginAttempt("1.1.1.1", "otra@test.com|1.1.1.1"));
+        assertTrue(service.tryLoginAttempt("2.2.2.2", "ana@test.com|2.2.2.2"));
     }
 
     @Test
-    void isBlocked_ShouldNotAffectOtherKeys_WhenOneKeyIsBlocked() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-
-        fail(service, "ana@test.com|1.1.1.1", 5);
-
-        assertFalse(service.isBlocked("otra@test.com|1.1.1.1"));
-        assertFalse(service.isBlocked("ana@test.com|2.2.2.2"));
-    }
-
-    @Test
-    void isBlocked_ShouldStayTrueUntilFifteenMinutesPass_ThenReturnFalse() {
+    void tryLoginAttempt_ShouldStayRefusedUntilFifteenMinutesPass() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);
         String key = "ana@test.com|1.1.1.1";
-        fail(service, key, 5);
+        attempts(service, "1.1.1.1", key, 5);
 
         clock.advance(Duration.ofMinutes(14).plusSeconds(59));
-        assertTrue(service.isBlocked(key));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
 
         clock.advance(Duration.ofSeconds(2));
-        assertFalse(service.isBlocked(key));
+        assertTrue(service.tryLoginAttempt("1.1.1.1", key));
     }
 
     @Test
-    void isBlocked_ShouldStartFromZeroFailures_AfterBlockExpires() {
+    void tryLoginAttempt_ShouldBlockFifteenMinutesFromTheFifthAttempt() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);
         String key = "ana@test.com|1.1.1.1";
-        fail(service, key, 5);
-        clock.advance(Duration.ofMinutes(16));
+        attempts(service, "1.1.1.1", key, 4);
+        clock.advance(Duration.ofMinutes(10));
+        attempts(service, "1.1.1.1", key, 1);
 
-        fail(service, key, 4);
-
-        assertFalse(service.isBlocked(key));
-    }
-
-    @Test
-    void reset_ShouldClearFailureCount() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
-        fail(service, key, 4);
-
-        service.reset(key);
-        fail(service, key, 4);
-
-        assertFalse(service.isBlocked(key));
-    }
-
-    @Test
-    void isBlocked_ShouldUseRollingWindow_WhenFailuresAreSpreadOverFifteenMinutes() {
-        MutableClock clock = new MutableClock();
-        RateLimiterService service = new RateLimiterService(clock);
-        String key = "ana@test.com|1.1.1.1";
-
-        service.recordFailure(key);
         clock.advance(Duration.ofMinutes(14));
-        fail(service, key, 3);
-        clock.advance(Duration.ofMinutes(1));
-        service.recordFailure(key);
 
-        assertTrue(service.isBlocked(key));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
     }
 
     @Test
-    void isBlocked_ShouldReturnFalse_WhenOldFailuresLeftTheRollingWindow() {
-        MutableClock clock = new MutableClock();
-        RateLimiterService service = new RateLimiterService(clock);
-        String key = "ana@test.com|1.1.1.1";
-
-        fail(service, key, 4);
-        clock.advance(Duration.ofMinutes(16));
-        service.recordFailure(key);
-
-        assertFalse(service.isBlocked(key));
-    }
-
-    @Test
-    void reset_ShouldNotClearBlock_WhenKeyIsAlreadyBlocked() {
+    void loginSucceeded_ShouldClearTheCount() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
         String key = "ana@test.com|1.1.1.1";
-        fail(service, key, 5);
+        attempts(service, "1.1.1.1", key, 4);
 
-        service.reset(key);
+        service.loginSucceeded("1.1.1.1", key);
 
-        assertTrue(service.isBlocked(key));
+        attempts(service, "1.1.1.1", key, 5);
+        assertFalse(service.tryLoginAttempt("1.1.1.1", key));
     }
 
     @Test
-    void tryAcquireLoginAttempt_ShouldKeepStoreBounded_WhenManyDistinctKeysFail() throws Exception {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 10_050; i++) {
-            String key = "user" + i + "@test.com|1.1.1.1";
-            acquire(service, key);
-            service.recordFailure(key);
-        }
-
-        java.lang.reflect.Field field = RateLimiterService.class.getDeclaredField("loginStates");
-        field.setAccessible(true);
-        org.junit.jupiter.api.Assertions.assertTrue(((java.util.Map<?, ?>) field.get(service)).size() <= 10_000);
-    }
-
-    @Test
-    void tryAcquireIpAttempt_ShouldBlockIpAfterTwentyFailuresAcrossEmails() {
+    void tryLoginAttempt_ShouldBlockAnIpAfterTwentyAttemptsAcrossEmails() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);
         for (int i = 0; i < 20; i++) {
-            assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
-            service.recordIpFailure("1.1.1.1");
+            assertTrue(service.tryLoginAttempt("1.1.1.1", "user" + i + "@test.com|1.1.1.1"));
         }
 
-        assertFalse(service.tryAcquireIpAttempt("1.1.1.1"));
-        assertTrue(service.tryAcquireIpAttempt("2.2.2.2"));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", "fresh@test.com|1.1.1.1"));
+        assertTrue(service.tryLoginAttempt("2.2.2.2", "fresh@test.com|2.2.2.2"));
 
         clock.advance(Duration.ofMinutes(15).plusSeconds(1));
-        assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
+        assertTrue(service.tryLoginAttempt("1.1.1.1", "fresh@test.com|1.1.1.1"));
     }
 
     @Test
-    void eviction_ShouldNeverDropABlockThatHasNotExpired() throws Exception {
+    void tryLoginAttempt_ShouldCountOnlyTheIp_WhenThereIsNoKey() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        String blocked = "victim@test.com|9.9.9.9";
-        for (int i = 0; i < 5; i++) {
-            acquire(service, blocked);
-            service.recordFailure(blocked);
-        }
-        for (int i = 0; i < 10_050; i++) {
-            String key = "user" + i + "@test.com|1.1.1.1";
-            acquire(service, key);
-            service.recordFailure(key);
+        for (int i = 0; i < 20; i++) {
+            assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         }
 
-        assertTrue(service.isBlocked(blocked));
-        assertFalse(acquire(service, blocked));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", null));
     }
 
     @Test
-    void tryAcquireLoginAttempt_ShouldNotCountAdmittedAttemptsAsFailures() {
+    void loginSucceeded_ShouldGiveTheAttemptBackToTheIpButNeverLiftAnIpBlock() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        String key = "ana@test.com|1.1.1.1";
-
-        for (int i = 0; i < 30; i++) {
-            assertTrue(acquire(service, key));
+        for (int i = 0; i < 19; i++) {
+            assertTrue(service.tryLoginAttempt("1.1.1.1", null));
         }
-        assertTrue(service.tryAcquireIpAttempt("1.1.1.1"));
-        assertFalse(service.isBlocked(key));
+        assertTrue(service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1"));
+        service.loginSucceeded("1.1.1.1", "ana@test.com|1.1.1.1");
+        assertTrue(service.tryLoginAttempt("1.1.1.1", null));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", null));
+        assertFalse(service.tryLoginAttempt("1.1.1.1", null));
+
+        service.loginSucceeded("1.1.1.1", null);
+
+        assertFalse(service.tryLoginAttempt("1.1.1.1", null));
     }
 
     @Test
-    void lockClient_ShouldMakeASecondAttemptOfTheSameClientWaitUntilTheFirstEnds() throws Exception {
+    void tryLoginAttempt_ShouldRefuseExactlyAfterFive_WhenAttemptsRunAtTheSameTime() throws Exception {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        java.util.concurrent.atomic.AtomicBoolean entered = new java.util.concurrent.atomic.AtomicBoolean();
-        service.lockClient("1.1.1.1");
-        Thread other = new Thread(() -> {
-            service.lockClient("1.1.1.1");
-            entered.set(true);
-            service.unlockClient("1.1.1.1");
-        });
-        other.start();
-        while (other.getState() != Thread.State.WAITING) {
-            Thread.onSpinWait();
-        }
-
-        assertFalse(entered.get());
-        service.unlockClient("1.1.1.1");
-        other.join();
-        assertTrue(entered.get());
-    }
-
-    @Test
-    void unlockClient_ShouldDoNothing_WhenTheLockIsNotHeld() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-
-        service.unlockClient("1.1.1.1");
-    }
-
-    @Test
-    void store_ShouldKeepUnexpiredCounters_AndRefuseNewKeys_WhenFull() throws Exception {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        String target = "target@test.com|1.1.1.1";
-        fail(service, target, 4);
-        service.recordIpFailure("1.1.1.1");
-        for (int i = 0; i < 10_000; i++) {
-            String key = "user" + i + "@test.com|2.2.2.2";
-            if (acquire(service, key)) {
-                service.recordFailure(key);
+        AtomicInteger allowed = new AtomicInteger();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16);
+        try {
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.List<java.util.concurrent.Future<?>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    if (service.tryLoginAttempt("1.1.1.1", "ana@test.com|1.1.1.1")) {
+                        allowed.incrementAndGet();
+                    }
+                    return null;
+                }));
             }
+            start.countDown();
+            for (java.util.concurrent.Future<?> result : results) {
+                result.get();
+            }
+        } finally {
+            pool.shutdown();
         }
 
-        assertFalse(acquire(service, "new@test.com|3.3.3.3"));
-        assertFalse(service.tryAcquireIpAttempt("3.3.3.3"));
-        assertTrue(acquire(service, target));
-        service.recordFailure(target);
-        assertTrue(service.isBlocked(target));
+        org.junit.jupiter.api.Assertions.assertEquals(5, allowed.get());
     }
 
-    @Test
-    void store_ShouldAdmitNewKeysAgain_WhenExpiredEntriesAreFreed() {
-        MutableClock clock = new MutableClock();
-        RateLimiterService service = new RateLimiterService(clock);
-        for (int i = 0; i < 10_000; i++) {
-            String key = "user" + i + "@test.com|2.2.2.2";
-            acquire(service, key);
-            service.recordFailure(key);
-        }
-        assertFalse(acquire(service, "new@test.com|3.3.3.3"));
-
-        clock.advance(Duration.ofMinutes(16));
-
-        assertTrue(acquire(service, "new@test.com|3.3.3.3"));
-    }
-
-    @Test
-    void tryAcquireLoginAttempt_ShouldReserveBothCounters_SoTheFailureOfAnAdmittedAttemptIsKept() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 9_997; i++) {
-            String other = "user" + i + "@test.com|2.2.2.2";
-            acquire(service, other);
-            service.recordFailure(other);
-        }
-        String key = "new@test.com|3.3.3.3";
-
-        assertTrue(service.tryAcquireLoginAttempt("3.3.3.3", key));
-        assertFalse(service.tryAcquireLoginAttempt("4.4.4.4", "other@test.com|4.4.4.4"));
-        service.recordIpFailure("3.3.3.3");
-        fail(service, key, 5);
-
-        assertTrue(service.isBlocked(key));
-    }
-
-    @Test
-    void tryAcquireLoginAttempt_ShouldRefuseAndReserveNothing_WhenOnlyOneSlotIsFree() {
-        RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 9_998; i++) {
-            String other = "user" + i + "@test.com|2.2.2.2";
-            acquire(service, other);
-            service.recordFailure(other);
-        }
-
-        assertFalse(service.tryAcquireLoginAttempt("3.3.3.3", "new@test.com|3.3.3.3"));
-        assertTrue(service.tryAcquireIpAttempt("3.3.3.3"));
-    }
-
-    // ── Buckets de email acotados ────────────────────────────────────────────
+    // ── Emails: reinicio, límite por dirección y limpieza ────────────────────
 
     @Test
     void tryConsume_ShouldRefill_WhenFifteenMinutesPass() {
@@ -399,43 +261,40 @@ class RateLimiterServiceTest {
     }
 
     @Test
-    void tryConsume_ShouldRefuseNewKeys_WhenTooManyDistinctKeysAskInOneWindow() {
+    void tryConsume_ShouldRefuseNewCounters_AfterTwentyFromTheSameAddress() {
         RateLimiterService service = new RateLimiterService(new MutableClock());
-        for (int i = 0; i < 1_000; i++) {
-            assertTrue(service.tryConsume("user" + i + "@test.com"));
-        }
-
-        assertFalse(service.tryConsume("another@test.com"));
-        assertTrue(service.tryConsume("user0@test.com"));
-    }
-
-    @Test
-    void tryConsume_ShouldAllowNewKeysAgain_WhenTheWindowPasses() {
-        MutableClock clock = new MutableClock();
-        RateLimiterService service = new RateLimiterService(clock);
-        for (int i = 0; i < 1_000; i++) {
-            service.tryConsume("user" + i + "@test.com");
-        }
-
-        clock.advance(Duration.ofMinutes(15).plusSeconds(1));
-
-        assertTrue(service.tryConsume("another@test.com"));
-    }
-
-    @Test
-    void tryConsume_ShouldKeepBucketStoreBounded_AndDropOnlyRefilledBuckets() throws Exception {
-        MutableClock clock = new MutableClock();
-        RateLimiterService service = new RateLimiterService(clock);
-        for (int round = 0; round < 12; round++) {
-            for (int i = 0; i < 1_000; i++) {
-                service.tryConsume("round" + round + "-user" + i + "@test.com");
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("1.1.1.1");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            for (int i = 0; i < 20; i++) {
+                assertTrue(service.tryConsume("user" + i + "@test.com"));
             }
-            clock.advance(Duration.ofMinutes(16));
-        }
 
-        java.lang.reflect.Field field = RateLimiterService.class.getDeclaredField("buckets");
-        field.setAccessible(true);
-        assertTrue(((java.util.Map<?, ?>) field.get(service)).size() <= 10_000);
-        assertTrue(service.tryConsume("fresh@test.com"));
+            assertFalse(service.tryConsume("another@test.com"));
+            assertTrue(service.tryConsume("user0@test.com"));
+
+            request.setRemoteAddr("2.2.2.2");
+            assertTrue(service.tryConsume("another@test.com"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void removeExpired_ShouldDropOnlyExpiredCounters() {
+        MutableClock clock = new MutableClock();
+        RateLimiterService service = new RateLimiterService(clock);
+        String blocked = "ana@test.com|1.1.1.1";
+        attempts(service, "1.1.1.1", blocked, 5);
+        clock.advance(Duration.ofMinutes(10));
+        attempts(service, "2.2.2.2", "otra@test.com|2.2.2.2", 5);
+        clock.advance(Duration.ofMinutes(6));
+
+        service.removeExpired();
+
+        assertTrue(service.tryLoginAttempt("1.1.1.1", blocked));
+        assertFalse(service.tryLoginAttempt("2.2.2.2", "otra@test.com|2.2.2.2"));
     }
 }

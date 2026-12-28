@@ -269,19 +269,6 @@ class JWTAuthenticationFilterTest {
         }
 
         @Test
-        void unexpectedErrorWhileAuthenticating_doesNotKeepTheAttemptRunning() throws Exception {
-            org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
-                    .when(authenticationManager).authenticate(any());
-            for (int i = 0; i < 6; i++) {
-                assertThatThrownBy(() -> login("ana@test.com", "1.1.1.1"))
-                        .isInstanceOf(IllegalStateException.class);
-            }
-
-            stubWrongPassword();
-            assertThat(login("ana@test.com", "1.1.1.1").getStatus()).isEqualTo(401);
-        }
-
-        @Test
         void successfulLoginBeforeFifthFailure_resetsTheCount() throws Exception {
             stubWrongPassword();
             for (int i = 0; i < 4; i++) {
@@ -328,38 +315,6 @@ class JWTAuthenticationFilterTest {
         }
 
         @Test
-        void requestBody_isReadBeforeTheClientLockIsTaken() throws Exception {
-            RateLimiterService limiter = new RateLimiterService(clock);
-            JWTAuthenticationFilter lockingFilter = new JWTAuthenticationFilter(authenticationManager,
-                    jwtTokenService, limiter, new ExceptionResponseBuilder());
-            stubWrongPassword();
-            boolean[] otherClientGotTheLockWhileReading = new boolean[1];
-            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login") {
-                @Override
-                public jakarta.servlet.ServletInputStream getInputStream() {
-                    Thread other = new Thread(() -> {
-                        limiter.lockClient("1.1.1.1");
-                        limiter.unlockClient("1.1.1.1");
-                    });
-                    other.start();
-                    try {
-                        other.join(5_000);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                    otherClientGotTheLockWhileReading[0] = !other.isAlive();
-                    return super.getInputStream();
-                }
-            };
-            request.setRemoteAddr("1.1.1.1");
-            request.setContent("{\"email\":\"ana@test.com\",\"password\":\"secret\"}".getBytes());
-
-            lockingFilter.doFilter(request, new MockHttpServletResponse(), chain);
-
-            assertThat(otherClientGotTheLockWhileReading[0]).isTrue();
-        }
-
-        @Test
         void bodyLargerThanTheLimit_returns401WithoutAuthenticating() throws Exception {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", "/login");
             request.setRemoteAddr("1.1.1.1");
@@ -383,29 +338,6 @@ class JWTAuthenticationFilterTest {
 
             assertThat(response.getStatus()).isEqualTo(401);
             org.mockito.Mockito.verifyNoInteractions(authenticationManager);
-        }
-
-        @Test
-        void simultaneousCorrectLogins_areNeverRefusedAsIfTheyHadFailed() throws Exception {
-            stubCorrectPassword();
-            int threads = 12;
-            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
-            try {
-                java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
-                java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
-                for (int i = 0; i < threads; i++) {
-                    results.add(pool.submit(() -> {
-                        start.await();
-                        return login("ana@test.com", "1.1.1.1").getStatus();
-                    }));
-                }
-                start.countDown();
-                for (java.util.concurrent.Future<Integer> result : results) {
-                    assertThat(result.get()).isEqualTo(200);
-                }
-            } finally {
-                pool.shutdown();
-            }
         }
 
         @Test

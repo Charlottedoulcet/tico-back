@@ -22,15 +22,11 @@ import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.security.UserDetail;
 import com.femcoders.tico.service.RateLimiterService;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.ServletRequest;
-import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilter {
 
-  private static final String LOGIN_KEY_ATTRIBUTE = "loginAttemptKey";
   private static final int MAX_EMAIL_LENGTH = 254;
   private static final int MAX_BODY_BYTES = 8192;
   private static final String BLOCKED_MESSAGE = "Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo";
@@ -56,24 +52,12 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     this.exceptionResponseBuilder = exceptionResponseBuilder;
   }
 
-  /** Holds the per-client lock for the whole attempt, so concurrent logins are checked one after another. */
-  @Override
-  public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
-      throws IOException, ServletException {
-    try {
-      super.doFilter(request, response, chain);
-    } finally {
-      rateLimiterService.unlockClient(request.getRemoteAddr());
-    }
-  }
-
   @Override
   public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response)
       throws AuthenticationException {
     String ip = request.getRemoteAddr();
 
-    // The body is read (size bounded; the time is bounded by the container's connection timeout) before
-    // taking the client lock, so a slow sender only holds its own thread and never blocks other clients.
+    // The body is read with a size bound; the time is bounded by the container's connection timeout.
     LoginRequest loginRequest = null;
     IOException readError = null;
     try {
@@ -91,11 +75,8 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
       }
     }
 
-    rateLimiterService.lockClient(ip);
-    boolean admitted = key == null
-        ? rateLimiterService.tryAcquireIpAttempt(ip)
-        : rateLimiterService.tryAcquireLoginAttempt(ip, key);
-    if (!admitted) {
+    // The attempt is counted before the password is checked; no lock is held while authenticating.
+    if (!rateLimiterService.tryLoginAttempt(ip, key)) {
       throw new LoginBlockedException(BLOCKED_MESSAGE);
     }
     if (readError != null) {
@@ -104,13 +85,14 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     if (key == null) {
       throw new BadCredentialsException("Credenciales incorrectas");
     }
-    request.setAttribute(LOGIN_KEY_ATTRIBUTE, key);
 
     Authentication authentication = new UsernamePasswordAuthenticationToken(
         loginRequest.email(),
         loginRequest.password());
 
-    return authenticationManager.authenticate(authentication);
+    Authentication result = authenticationManager.authenticate(authentication);
+    rateLimiterService.loginSucceeded(ip, key);
+    return result;
   }
 
   private LoginRequest readLoginRequest(HttpServletRequest request) throws IOException {
@@ -137,23 +119,12 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
       new ObjectMapper().writeValue(response.getWriter(), body);
       return;
     }
-    // Every failed login counts for the IP, including malformed bodies and oversized emails.
-    rateLimiterService.recordIpFailure(request.getRemoteAddr());
-    Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
-    if (key != null) {
-      rateLimiterService.recordFailure((String) key);
-    }
     response.sendError(HttpServletResponse.SC_UNAUTHORIZED, failed.getMessage());
   }
 
   @Override
   protected void successfulAuthentication(HttpServletRequest request, HttpServletResponse response,
       FilterChain chain, Authentication authentication) throws IOException {
-
-    Object key = request.getAttribute(LOGIN_KEY_ATTRIBUTE);
-    if (key != null) {
-      rateLimiterService.reset((String) key);
-    }
 
     UserDetail userDetail = (UserDetail) authentication.getPrincipal();
 
