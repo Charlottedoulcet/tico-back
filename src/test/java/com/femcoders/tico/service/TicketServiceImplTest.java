@@ -89,13 +89,42 @@ class TicketServiceImplTest {
                 Set.of(), null, null, null, null, null);
     }
 
+    private Label label(Long id, Boolean active) {
+        Label l = new Label();
+        l.setId(id);
+        l.setName("Label " + id);
+        l.setIsActive(active);
+        return l;
+    }
+
+    private void lenientCreateStubs(TicketCreateRequest request) {
+        lenient().when(authService.getAuthenticatedUser()).thenReturn(employee);
+        lenient().when(ticketMapper.toEntity(request)).thenReturn(ticket);
+    }
+
+    private void assertCreateRefusedWithNothingSaved(TicketCreateRequest request, String... idsInMessage) {
+        lenientCreateStubs(request);
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> ticketService.createTicket(request));
+
+        for (String id : idsInMessage) {
+            assertTrue(ex.getMessage().contains(id));
+        }
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+        verifyNoInteractions(notificationService);
+    }
+
     @Test
     void whenCreateTicket_thenReturnsTicketResponse() {
+        Label active = label(1L, true);
         TicketCreateRequest request = new TicketCreateRequest(
-                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of());
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L));
 
         when(authService.getAuthenticatedUser()).thenReturn(employee);
         when(ticketMapper.toEntity(request)).thenReturn(ticket);
+        when(labelRepository.findAllById(List.of(1L))).thenReturn(List.of(active));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
@@ -103,7 +132,79 @@ class TicketServiceImplTest {
 
         assertNotNull(result);
         assertEquals("Titulo test", result.title());
+        assertEquals(Set.of(active), ticket.getLabels());
         verify(ticketRepository, times(1)).save(ticket);
+    }
+
+    @Test
+    void should_accept_and_attach_label_once_when_ids_are_duplicated() {
+        Label active = label(1L, true);
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L, 1L));
+
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+        when(ticketMapper.toEntity(request)).thenReturn(ticket);
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(active));
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        assertNotNull(ticketService.createTicket(request));
+
+        assertEquals(1, ticket.getLabels().size());
+        assertTrue(ticket.getLabels().contains(active));
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_id_does_not_exist() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(99L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of());
+
+        assertCreateRefusedWithNothingSaved(request, "99");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_is_inactive() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(5L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(label(5L, false)));
+
+        assertCreateRefusedWithNothingSaved(request, "5");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_active_flag_is_null() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(6L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(label(6L, null)));
+
+        assertCreateRefusedWithNothingSaved(request, "6");
+    }
+
+    @Test
+    void should_refuse_whole_request_when_valid_and_invalid_labels_are_mixed() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L, 2L, 99L));
+        lenient().when(labelRepository.findAllById(any()))
+                .thenReturn(List.of(label(1L, true), label(2L, false)));
+
+        assertCreateRefusedWithNothingSaved(request, "2", "99");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_ids_are_null() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, null);
+
+        assertCreateRefusedWithNothingSaved(request);
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_ids_are_empty() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of());
+
+        assertCreateRefusedWithNothingSaved(request);
     }
 
     @Test
