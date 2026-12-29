@@ -12,6 +12,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.ResponseEntity;
 
 import com.femcoders.tico.dto.response.NotificationResponse;
@@ -43,12 +45,12 @@ class NotificationControllerTest {
     void getUnread_ShouldReturnUnreadList() {
 
         NotificationResponse dto = new NotificationResponse(1L, 10L, "Mensaje", false, null);
-        when(notificationService.getUnread()).thenReturn(List.of(dto));
+        when(notificationService.getUnread(1, 5)).thenReturn(new PageImpl<>(List.of(dto)));
 
-        ResponseEntity<List<NotificationResponse>> response = notificationController.getUnread();
+        ResponseEntity<Page<NotificationResponse>> response = notificationController.getUnread(1, 5);
 
         assertEquals(200, response.getStatusCode().value());
-        assertEquals(1, response.getBody().size());
+        assertEquals(1, response.getBody().getContent().size());
     }
 
     @Test

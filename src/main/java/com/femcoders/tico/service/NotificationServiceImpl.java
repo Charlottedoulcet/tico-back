@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import java.util.List;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,12 +37,11 @@ public class NotificationServiceImpl implements NotificationService {
   }
 
   @Override
-  public List<NotificationResponse> getUnread() {
+  public Page<NotificationResponse> getUnread(int page, int size) {
+    Pageable pageable = toPageable(page, size);
     Long userId = authService.getAuthenticatedUser().getId();
-    return ticketMessageRepository.findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId)
-        .stream()
-        .map(this::toDTO)
-        .toList();
+    return ticketMessageRepository.findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId, pageable)
+        .map(this::toDTO);
   }
 
   @Override
@@ -55,16 +55,9 @@ public class NotificationServiceImpl implements NotificationService {
 
   @Override
   public NotificationSummaryResponse getPaginatedSummary(int page, int size) {
-    if (page < 0) {
-      throw new InvalidValueException("La página no puede ser negativa");
-    }
-    if (size < 1) {
-      throw new InvalidValueException("El tamaño de página debe ser al menos 1");
-    }
-    size = Math.min(size, MAX_PAGE_SIZE);
+    Pageable pageable = toPageable(page, size);
     Long userId = authService.getAuthenticatedUser().getId();
     long unreadCount = ticketMessageRepository.countByRecipientIdAndIsReadFalse(userId);
-    Pageable pageable = PageRequest.of(page, size);
     List<NotificationResponse> recentNotifications = ticketMessageRepository
         .findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId, pageable)
         .getContent()
@@ -87,6 +80,16 @@ public class NotificationServiceImpl implements NotificationService {
   public void markAllAsRead() {
     Long userId = authService.getAuthenticatedUser().getId();
     ticketMessageRepository.markAllAsReadByRecipient(userId);
+  }
+
+  private Pageable toPageable(int page, int size) {
+    if (page < 0) {
+      throw new InvalidValueException("La página no puede ser negativa");
+    }
+    if (size < 1) {
+      throw new InvalidValueException("El tamaño de página debe ser al menos 1");
+    }
+    return PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE));
   }
 
   private NotificationResponse toDTO(TicketMessage n) {

@@ -584,7 +584,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | Método | Endpoint                       | Descripción                                  |
 | ------ | ------------------------------ | -------------------------------------------- |
 | GET    | `/api/notifications`           | Obtener notificaciones paginadas con resumen |
-| GET    | `/api/notifications/unread`    | Obtener notificaciones no leídas             |
+| GET    | `/api/notifications/unread`    | Obtener notificaciones no leídas, paginadas (`page`, `size`) |
 | PUT    | `/api/notifications/{id}/read` | Marcar notificación como leída               |
 | PUT    | `/api/notifications/read-all`  | Marcar todas como leídas                     |
 

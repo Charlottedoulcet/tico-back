@@ -14,7 +14,6 @@ import com.femcoders.tico.dto.response.LabelTicketCountsResponse;
 import com.femcoders.tico.dto.request.LabelRequest;
 import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.entity.Label;
-import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.exception.BadRequestException;
 import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
@@ -41,7 +40,7 @@ public class LabelServiceImpl implements LabelService {
 
     Label savedLabel = labelRepository.save(labelEntity);
 
-    return labelMapper.toResponseDto(savedLabel);
+    return toResponse(savedLabel, 0L, 0L);
   }
 
   @Override
@@ -53,21 +52,16 @@ public class LabelServiceImpl implements LabelService {
   private Page<LabelResponse> toResponsesWithCounts(Page<Label> labels) {
     LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
         ticketRepository.countTicketsGroupedByLabelAndStatus());
-    return labels.map(label -> new LabelResponse(
-        label.getId(),
-        label.getName(),
-        label.getColor(),
-        label.getCreatedAt(),
-        label.getIsActive(),
-        counts.activeFor(label.getId()),
-        counts.closedFor(label.getId())));
+    return labels.map(label -> toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId())));
   }
 
   @Override
   @Transactional(readOnly = true)
   public List<LabelResponse> getActiveLabels() {
+    LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
+        ticketRepository.countTicketsGroupedByLabelAndStatus());
     return labelRepository.findByIsActiveTrue().stream()
-        .map(labelMapper::toResponseDto)
+        .map(label -> toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId())))
         .toList();
   }
 
@@ -86,7 +80,7 @@ public class LabelServiceImpl implements LabelService {
       throw new ConflictException("Ya existe una etiqueta con ese nombre.");
     }
     labelMapper.updateEntity(dto, label);
-    return labelMapper.toResponseDto(labelRepository.save(label));
+    return toResponseWithCounts(labelRepository.save(label));
   }
 
   @Override
@@ -95,10 +89,7 @@ public class LabelServiceImpl implements LabelService {
     Label label = labelRepository.findById(id)
         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", id));
 
-    boolean hasActiveTickets = label.getTickets().stream()
-        .anyMatch(t -> t.getStatus() != TicketStatus.CLOSED);
-
-    if (hasActiveTickets) {
+    if (ticketRepository.existsNonClosedByLabelId(id)) {
       throw new BadRequestException("La etiqueta está en uso por tickets activos. No se puede desactivar.");
     }
 
@@ -113,7 +104,24 @@ public class LabelServiceImpl implements LabelService {
         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", id));
     label.setIsActive(true);
     label.setUpdatedAt(LocalDateTime.now());
-    return labelMapper.toResponseDto(labelRepository.save(label));
+    return toResponseWithCounts(labelRepository.save(label));
+  }
+
+  private LabelResponse toResponseWithCounts(Label label) {
+    LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
+        ticketRepository.countTicketsByStatusForLabel(label.getId()));
+    return toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId()));
+  }
+
+  private LabelResponse toResponse(Label label, long activeTickets, long closedTickets) {
+    return new LabelResponse(
+        label.getId(),
+        label.getName(),
+        label.getColor(),
+        label.getCreatedAt(),
+        label.getIsActive(),
+        activeTickets,
+        closedTickets);
   }
 
 }

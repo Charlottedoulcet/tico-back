@@ -10,6 +10,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.femcoders.tico.entity.Ticket;
@@ -48,6 +49,13 @@ public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecif
 
         @Query("SELECT l.id, t.status, COUNT(t) FROM Ticket t JOIN t.labels l GROUP BY l.id, t.status")
         public List<Object[]> countTicketsGroupedByLabelAndStatus();
+
+        @Query("SELECT l.id, t.status, COUNT(t) FROM Ticket t JOIN t.labels l WHERE l.id = :labelId GROUP BY l.id, t.status")
+        public List<Object[]> countTicketsByStatusForLabel(@Param("labelId") Long labelId);
+
+        @Query("SELECT COUNT(t) > 0 FROM Ticket t JOIN t.labels l WHERE l.id = :labelId " +
+                        "AND t.status <> com.femcoders.tico.enums.TicketStatus.CLOSED")
+        public boolean existsNonClosedByLabelId(@Param("labelId") Long labelId);
 
         @Query("SELECT t.assignedTo.id, COUNT(t) FROM Ticket t " +
                         "WHERE t.assignedTo IS NOT NULL " +

@@ -1,7 +1,6 @@
 package com.femcoders.tico.controller;
 
-import java.util.List;
-
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 
@@ -31,8 +30,10 @@ public class NotificationController {
   }
 
   @GetMapping("/unread")
-  public ResponseEntity<List<NotificationResponse>> getUnread() {
-    return ResponseEntity.ok(notificationService.getUnread());
+  public ResponseEntity<Page<NotificationResponse>> getUnread(
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return ResponseEntity.ok(notificationService.getUnread(page, size));
   }
 
   @PutMapping("/{id}/read")
