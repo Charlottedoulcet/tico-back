@@ -219,7 +219,7 @@ src/test/java/com/femcoders/tico/
 ├── integration/                           → Tests de integración (contexto completo Spring Boot + H2; PostgresMigrationIT usa PostgreSQL)
 │   ├── ActivationFlowIT.java              → Activación de cuenta y reseteo de contraseña
 │   ├── AdminInitializerIT.java            → Creación del primer administrador al arrancar
-│   ├── MailAfterCommitIT.java             → Envío de email tras el commit: fallo o bloqueo del correo no afecta a la respuesta ni a los tokens; rollback no envía nada
+│   ├── EmailFailureLoggingIT.java         → Fallo o bloqueo del correo en reenvío y reseteo: respuesta 200, token guardado, error en el log sin el email
 │   ├── LabelCreationFlowIT.java           → Creación de etiquetas con control de acceso por rol
 │   ├── LoginFlowIT.java                   → Login y emisión de JWT
 │   ├── PostgresMigrationIT.java           → Scripts Flyway sobre PostgreSQL real (Testcontainers, requiere Docker)
@@ -367,7 +367,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
-| `MailAfterCommitIT`        | Sin `@Transactional` (el email sale tras el commit): si el servidor de correo falla, reenvío y reseteo devuelven 200 y guardan el token (el reseteo invalida los anteriores); si el servidor de correo se bloquea, la respuesta no espera; si la transacción hace rollback no se envía nada |
+| `EmailFailureLoggingIT`    | Sin `@Transactional` (el email sale tras el commit): si el servidor de correo falla, reenvío y reseteo devuelven 200, guardan el token (el reseteo invalida los anteriores) y el error se registra una vez con el id de usuario y sin el email; si el servidor se bloquea, la respuesta no espera; si la transacción hace rollback no se envía nada |
 | `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 | `PostgresV6MigrationIT`    | Con Docker, actualiza una base de datos en V5 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
 | `PostgresV8MigrationIT`    | Con Docker, con dos emails que solo difieren en mayúsculas, `V8` falla nombrándolos y conserva las dos filas |

@@ -593,7 +593,8 @@ class EmailServiceTest {
         private void stubForSend() {
             when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
             when(tmpl.wrap(anyString())).thenAnswer(inv -> inv.getArgument(0));
-            when(tmpl.code(anyString())).thenReturn("<p>CODE</p>");
+            // Strict stub: the template must get the code of the event, not any other string.
+            when(tmpl.code("ABC234")).thenReturn("<p>CODE</p>");
             lenient().when(tmpl.activationLink(anyString())).thenReturn("http://localhost/activation");
             lenient().when(tmpl.resetLink(anyString())).thenReturn("http://localhost/reset");
             lenient().when(tmpl.button(anyString(), anyString(), org.mockito.ArgumentMatchers.anyInt()))
@@ -613,6 +614,7 @@ class EmailServiceTest {
 
             emailService.onActivationEmail(new ActivationEmailEvent(7L, "user@test.com", "Ana", "ABC234"));
 
+            verify(tmpl).code("ABC234");
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
             assertThat(captor.getValue().getSubject()).isEqualTo("[TICO] Activa tu cuenta");
@@ -625,6 +627,7 @@ class EmailServiceTest {
 
             emailService.onPasswordResetEmail(new PasswordResetEmailEvent(7L, "user@test.com", "Ana", "ABC234"));
 
+            verify(tmpl).code("ABC234");
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
             assertThat(captor.getValue().getSubject()).isEqualTo("[TICO] Restablece tu contraseña");

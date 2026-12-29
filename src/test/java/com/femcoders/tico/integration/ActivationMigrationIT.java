@@ -120,7 +120,7 @@ class ActivationMigrationIT {
                 .andExpect(status().isOk());
 
         org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(emailService, org.mockito.Mockito.timeout(5000)).sendActivationEmail(org.mockito.ArgumentMatchers.eq("legacy@test.com"), anyString(), sent.capture());
+        verify(emailService).sendActivationEmail(org.mockito.ArgumentMatchers.eq("legacy@test.com"), anyString(), sent.capture());
         String stored = jdbcTemplate.queryForObject(
                 "select code from activation_tokens where type = 'ACTIVATION'", String.class);
 
