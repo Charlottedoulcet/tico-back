@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,13 +21,20 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -44,6 +52,11 @@ import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.exception.GlobalExceptionHandler;
 import com.femcoders.tico.exception.ResourceNotFoundException;
+import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.security.CustomAuthenticationManager;
+import com.femcoders.tico.security.JwtTokenService;
+import com.femcoders.tico.security.SecurityConfig;
+import com.femcoders.tico.service.RateLimiterService;
 import com.femcoders.tico.service.TicketService;
 
 @ExtendWith(MockitoExtension.class)
@@ -300,81 +313,90 @@ class TicketControllerTest {
                 .andExpect(jsonPath("$.labels[0].id").value(9));
     }
 
-    private MockMvc listMockMvc() {
-        return MockMvcBuilders.standaloneSetup(ticketController)
-                .setControllerAdvice(new GlobalExceptionHandler(new ExceptionResponseBuilder()))
-                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
-                .build();
-    }
+    @Nested
+    @WebMvcTest(TicketController.class)
+    @TestPropertySource(properties = "app.cors.allowed-origins=http://localhost:5173")
+    @Import({ SecurityConfig.class, ExceptionResponseBuilder.class })
+    @WithMockUser(roles = "ADMIN")
+    class ListFilters {
 
-    private TicketFilterRequest sentFilter(String url) {
-        ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
-        if (url.endsWith("/my-tickets")) {
-            verify(ticketService).getTicketsByUser(filter.capture(), any());
-        } else if (url.endsWith("/assigned")) {
-            verify(ticketService).getTicketsByAdmin(filter.capture(), any());
-        } else {
-            verify(ticketService).getAllTickets(filter.capture(), any());
+        @MockitoBean private TicketService listTicketService;
+        @MockitoBean private CustomAuthenticationManager customAuthenticationManager;
+        @MockitoBean private JwtTokenService jwtTokenService;
+        @MockitoBean private RateLimiterService rateLimiterService;
+        @MockitoBean private UserRepository userRepository;
+        @MockitoBean private JpaMetamodelMappingContext jpaMetamodelMappingContext;
+
+        @Autowired private MockMvc mockMvc;
+
+        private TicketFilterRequest sentFilter(String url) {
+            ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
+            if (url.endsWith("/my-tickets")) {
+                verify(listTicketService).getTicketsByUser(filter.capture(), any());
+            } else if (url.endsWith("/assigned")) {
+                verify(listTicketService).getTicketsByAdmin(filter.capture(), any());
+            } else {
+                verify(listTicketService).getAllTickets(filter.capture(), any());
+            }
+            return filter.getValue();
         }
-        return filter.getValue();
-    }
 
-    private void stubList(String url) {
-        Page<TicketResponse> empty = new PageImpl<TicketResponse>(List.of(), PageRequest.of(0, 20), 0);
-        if (url.endsWith("/my-tickets")) {
-            when(ticketService.getTicketsByUser(any(), any())).thenReturn(empty);
-        } else if (url.endsWith("/assigned")) {
-            when(ticketService.getTicketsByAdmin(any(), any())).thenReturn(empty);
-        } else {
-            when(ticketService.getAllTickets(any(), any())).thenReturn(empty);
+        private void stubList(String url) {
+            Page<TicketResponse> empty = new PageImpl<TicketResponse>(List.of(), PageRequest.of(0, 20), 0);
+            if (url.endsWith("/my-tickets")) {
+                when(listTicketService.getTicketsByUser(any(), any())).thenReturn(empty);
+            } else if (url.endsWith("/assigned")) {
+                when(listTicketService.getTicketsByAdmin(any(), any())).thenReturn(empty);
+            } else {
+                when(listTicketService.getAllTickets(any(), any())).thenReturn(empty);
+            }
         }
-    }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    void should_pass_every_status_to_service_when_status_has_several_values(String url) throws Exception {
-        stubList(url);
+        @ParameterizedTest
+        @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+        void should_pass_every_status_to_service_when_status_has_several_values(String url) throws Exception {
+            stubList(url);
 
-        listMockMvc().perform(get(url).param("status", "OPEN,CLOSED")).andExpect(status().isOk());
+            mockMvc.perform(get(url).param("status", "OPEN,CLOSED")).andExpect(status().isOk());
 
-        assertEquals(List.of(TicketStatus.OPEN, TicketStatus.CLOSED), sentFilter(url).status());
-    }
+            assertEquals(List.of(TicketStatus.OPEN, TicketStatus.CLOSED), sentFilter(url).status());
+        }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    void should_return_400_when_one_status_of_the_list_is_unknown(String url) throws Exception {
-        listMockMvc().perform(get(url).param("status", "OPEN,FOO")).andExpect(status().isBadRequest());
+        @ParameterizedTest
+        @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+        void should_return_400_when_one_status_of_the_list_is_unknown(String url) throws Exception {
+            mockMvc.perform(get(url).param("status", "OPEN,FOO")).andExpect(status().isBadRequest());
 
-        verifyNoInteractions(ticketService);
-    }
+            verifyNoInteractions(listTicketService);
+        }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    void should_pass_unassigned_true_to_service_when_it_is_sent(String url) throws Exception {
-        stubList(url);
+        @ParameterizedTest
+        @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+        void should_pass_unassigned_true_to_service_when_it_is_sent(String url) throws Exception {
+            stubList(url);
 
-        listMockMvc().perform(get(url).param("unassigned", "true")).andExpect(status().isOk());
+            mockMvc.perform(get(url).param("unassigned", "true")).andExpect(status().isOk());
 
-        assertEquals(Boolean.TRUE, sentFilter(url).unassigned());
-    }
+            assertEquals(Boolean.TRUE, sentFilter(url).unassigned());
+        }
 
-    @Test
-    void should_not_apply_unassigned_when_it_is_false_or_missing() throws Exception {
-        stubList("/api/tickets");
-        stubList("/api/tickets/assigned");
-        MockMvc mockMvc = listMockMvc();
+        @Test
+        void should_not_apply_unassigned_when_it_is_false_or_missing() throws Exception {
+            stubList("/api/tickets");
+            stubList("/api/tickets/assigned");
 
-        mockMvc.perform(get("/api/tickets").param("unassigned", "false")).andExpect(status().isOk());
-        mockMvc.perform(get("/api/tickets/assigned")).andExpect(status().isOk());
+            mockMvc.perform(get("/api/tickets").param("unassigned", "false")).andExpect(status().isOk());
+            mockMvc.perform(get("/api/tickets/assigned")).andExpect(status().isOk());
 
-        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets").unassigned());
-        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets/assigned").unassigned());
-    }
+            assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets").unassigned());
+            assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets/assigned").unassigned());
+        }
 
-    @Test
-    void should_return_400_when_unassigned_is_not_a_boolean() throws Exception {
-        listMockMvc().perform(get("/api/tickets").param("unassigned", "maybe")).andExpect(status().isBadRequest());
+        @Test
+        void should_return_400_when_unassigned_is_not_a_boolean() throws Exception {
+            mockMvc.perform(get("/api/tickets").param("unassigned", "maybe")).andExpect(status().isBadRequest());
 
-        verifyNoInteractions(ticketService);
+            verifyNoInteractions(listTicketService);
+        }
     }
 }

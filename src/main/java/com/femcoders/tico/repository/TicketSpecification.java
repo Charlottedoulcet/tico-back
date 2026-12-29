@@ -14,6 +14,7 @@ import com.femcoders.tico.enums.TicketStatus;
 
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaBuilder.SimpleCase;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Join;
@@ -23,6 +24,9 @@ import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import jakarta.persistence.metamodel.Attribute;
+import jakarta.persistence.metamodel.ManagedType;
+import jakarta.persistence.metamodel.SingularAttribute;
 
 public final class TicketSpecification {
 
@@ -88,7 +92,7 @@ public final class TicketSpecification {
                     Expression<?> expression = switch (o.getProperty()) {
                         case "priority" -> enumRank(root.get("priority"), TicketPriority.values(), cb);
                         case "status" -> enumRank(root.get("status"), TicketStatus.values(), cb);
-                        default -> path(root, o.getProperty());
+                        default -> sortExpression(root, query, cb, o);
                     };
                     orders.add(o.isAscending() ? cb.asc(expression) : cb.desc(expression));
                 }
@@ -106,14 +110,43 @@ public final class TicketSpecification {
         return rank.otherwise(values.length);
     }
 
-    private static Path<?> path(Root<Ticket> root, String property) {
+    private static Expression<?> sortExpression(Root<Ticket> root, CriteriaQuery<?> query, CriteriaBuilder cb,
+            Sort.Order order) {
+        String[] parts = order.getProperty().split("\\.");
+        if (crossesCollection(root, parts)) {
+            return collectionSortValue(root, query, cb, parts, order.isAscending());
+        }
         // Left joins keep the tickets whose optional association is empty, like the count query does.
-        String[] parts = property.split("\\.");
         From<?, ?> from = root;
         for (int i = 0; i < parts.length - 1; i++) {
             from = from.join(parts[i], JoinType.LEFT);
         }
         return from.get(parts[parts.length - 1]);
+    }
+
+    private static boolean crossesCollection(Root<Ticket> root, String[] parts) {
+        ManagedType<?> type = root.getModel();
+        for (int i = 0; i < parts.length - 1; i++) {
+            Attribute<?, ?> attribute = type.getAttribute(parts[i]);
+            if (attribute.isCollection()) {
+                return true;
+            }
+            type = (ManagedType<?>) ((SingularAttribute<?, ?>) attribute).getType();
+        }
+        return false;
+    }
+
+    /** A join on a collection would repeat the ticket, so each ticket sorts by its smallest (asc) or largest (desc) value. */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private static Expression<?> collectionSortValue(Root<Ticket> root, CriteriaQuery<?> query, CriteriaBuilder cb,
+            String[] parts, boolean ascending) {
+        Subquery<Comparable> sub = query.subquery(Comparable.class);
+        From<?, ?> from = sub.correlate(root);
+        for (int i = 0; i < parts.length - 1; i++) {
+            from = from.join(parts[i]);
+        }
+        Expression<Comparable> value = from.get(parts[parts.length - 1]);
+        return sub.select(ascending ? cb.least(value) : cb.greatest(value));
     }
 
     private static String escape(String value) {

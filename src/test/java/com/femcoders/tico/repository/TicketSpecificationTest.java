@@ -11,6 +11,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.femcoders.tico.dto.request.TicketFilterRequest;
@@ -323,5 +324,24 @@ class TicketSpecificationTest {
                 PageRequest.of(0, 10));
 
         assertEquals(List.of("nobody open"), titles(page));
+    }
+
+    @Test
+    void should_page_each_ticket_once_when_sorting_by_priority_and_by_a_label_collection() {
+        ticket("t1", TicketStatus.OPEN, TicketPriority.MEDIUM, null, bug, urgent);
+        ticket("t2", TicketStatus.OPEN, TicketPriority.MEDIUM, null, bug, urgent);
+        ticket("t3", TicketStatus.OPEN, TicketPriority.MEDIUM, null, bug);
+        ticket("t4", TicketStatus.OPEN, TicketPriority.MEDIUM, null, urgent);
+        Sort sort = Sort.by("priority", "labels.name", "id");
+        Specification<Ticket> spec = TicketSpecification.withFilters(null).and(TicketSpecification.orderedBy(sort));
+        entityManager.flush();
+        entityManager.clear();
+
+        Page<Ticket> first = ticketRepository.findAll(spec, PageRequest.of(0, 2));
+        Page<Ticket> second = ticketRepository.findAll(spec, PageRequest.of(1, 2));
+
+        assertEquals(4, first.getTotalElements());
+        assertEquals(List.of("t1", "t2"), titles(first));
+        assertEquals(List.of("t3", "t4"), titles(second));
     }
 }
