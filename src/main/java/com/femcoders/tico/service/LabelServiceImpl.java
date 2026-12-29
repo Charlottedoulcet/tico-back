@@ -46,17 +46,20 @@ public class LabelServiceImpl implements LabelService {
   @Override
   @Transactional(readOnly = true)
   public Page<LabelResponse> getAllLabels(Pageable pageable) {
+    return toResponsesWithCounts(labelRepository.findAll(pageable));
+  }
+
+  private Page<LabelResponse> toResponsesWithCounts(Page<Label> labels) {
     LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
         ticketRepository.countTicketsGroupedByLabelAndStatus());
-    return labelRepository.findAll(pageable)
-        .map(label -> new LabelResponse(
-            label.getId(),
-            label.getName(),
-            label.getColor(),
-            label.getCreatedAt(),
-            label.getIsActive(),
-            counts.activeFor(label.getId()),
-            counts.closedFor(label.getId())));
+    return labels.map(label -> new LabelResponse(
+        label.getId(),
+        label.getName(),
+        label.getColor(),
+        label.getCreatedAt(),
+        label.getIsActive(),
+        counts.activeFor(label.getId()),
+        counts.closedFor(label.getId())));
   }
 
   @Override
@@ -68,9 +71,9 @@ public class LabelServiceImpl implements LabelService {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public Page<LabelResponse> filterLabelsByName(String name, Pageable pageable) {
-    return labelRepository.findByNameContainingIgnoreCase(name, pageable)
-        .map(labelMapper::toResponseDto);
+    return toResponsesWithCounts(labelRepository.findByNameContainingIgnoreCase(name, pageable));
   }
 
   @Override
