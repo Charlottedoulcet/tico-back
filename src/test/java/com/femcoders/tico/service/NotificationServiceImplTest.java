@@ -11,8 +11,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.InjectMocks;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.mockito.Mock;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.femcoders.tico.dto.response.NotificationResponse;
 import com.femcoders.tico.entity.TicketMessage;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.exception.InvalidValueException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.TicketMessageRepository;
 
@@ -129,4 +137,44 @@ void getAll_ShouldReturnEmptyList_WhenNoNotifications() {
 
     assertTrue(result.isEmpty());
 }
+
+    private Pageable requestedPageable(int page, int size) {
+        when(authService.getAuthenticatedUser()).thenReturn(mockUser);
+        when(ticketMessageRepository.findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(eq(1L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        notificationService.getPaginatedSummary(page, size);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(ticketMessageRepository).findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(eq(1L), captor.capture());
+        return captor.getValue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -5})
+    void should_throw_invalid_value_when_size_is_less_than_one(int size) {
+        lenient().when(authService.getAuthenticatedUser()).thenReturn(mockUser);
+        assertThrows(InvalidValueException.class, () -> notificationService.getPaginatedSummary(0, size));
+    }
+
+    @Test
+    void should_throw_invalid_value_when_page_is_negative() {
+        lenient().when(authService.getAuthenticatedUser()).thenReturn(mockUser);
+        assertThrows(InvalidValueException.class, () -> notificationService.getPaginatedSummary(-1, 20));
+    }
+
+    @Test
+    void should_limit_page_size_to_100_when_size_is_500() {
+        assertEquals(100, requestedPageable(0, 500).getPageSize());
+    }
+
+    @Test
+    void should_keep_page_size_100_when_size_is_100() {
+        assertEquals(100, requestedPageable(0, 100).getPageSize());
+    }
+
+    @Test
+    void should_accept_page_size_1_when_size_is_1() {
+        assertEquals(1, requestedPageable(2, 1).getPageSize());
+    }
 }

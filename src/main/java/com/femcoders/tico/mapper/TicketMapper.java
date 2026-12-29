@@ -25,6 +25,7 @@ public interface TicketMapper {
     @Mapping(target = "closedAt", ignore = true)
     @Mapping(target = "emailSubject", ignore = true)
     @Mapping(target = "labels", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Ticket toEntity(TicketCreateRequest dto);
 
     @Mapping(target = "createdByName", source = "createdBy.name")

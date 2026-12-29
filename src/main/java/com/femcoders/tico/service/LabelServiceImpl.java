@@ -16,6 +16,7 @@ import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.LabelMapper;
 import com.femcoders.tico.repository.LabelRepository;
@@ -34,7 +35,7 @@ public class LabelServiceImpl implements LabelService {
   public LabelResponse createLabel(LabelRequest dto) {
 
     if (labelRepository.existsByNameIgnoreCase(dto.name())) {
-      throw new IllegalStateException("La etiqueta '" + dto.name() + "' ya existe");
+      throw new ConflictException("Ya existe una etiqueta con ese nombre.");
     }
     Label labelEntity = labelMapper.toEntity(dto);
 
@@ -81,6 +82,9 @@ public class LabelServiceImpl implements LabelService {
   public LabelResponse updateLabel(Long id, LabelRequest dto) {
     Label label = labelRepository.findById(id)
         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", id));
+    if (labelRepository.existsByNameIgnoreCaseAndIdNot(dto.name(), id)) {
+      throw new ConflictException("Ya existe una etiqueta con ese nombre.");
+    }
     labelMapper.updateEntity(dto, label);
     return labelMapper.toResponseDto(labelRepository.save(label));
   }
