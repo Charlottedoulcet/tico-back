@@ -113,39 +113,42 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoRateLimitSuperado() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuotaDeEmailsAgotada() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RateLimitException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoUsuarioNoExiste() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioNoExiste() {
         when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("noexiste@test.com"));
         verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoCuentaNoActivada() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuentaNoActivada() {
         mockUser.setIsActive(false);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
-
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoUsuarioDesactivado() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioDesactivado() {
         mockUser.setDeactivated(true);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendResetEmail(any(), any(), any());
@@ -327,9 +330,10 @@ class AuthServiceImplTest {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
         when(userRepository.findByEmail("Ana@Test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RateLimitException.class, () -> authService.requestReset("Ana@Test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("Ana@Test.com"));
 
         verify(rateLimiterService).tryConsume("ana@test.com");
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test

@@ -57,6 +57,24 @@ class ActivationFlowIT {
                 .andExpect(status().is(expectedStatus));
     }
 
+    private void resendEmptyOk(String email) throws Exception {
+        mockMvc.perform(post("/api/activation/resend")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+    }
+
+    private void requestResetEmptyOk(String email) throws Exception {
+        mockMvc.perform(post("/api/auth/password/request")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+    }
+
     private void requestReset(String email, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/auth/password/request")
                         .with(csrf())
@@ -229,6 +247,24 @@ class ActivationFlowIT {
     }
 
     @Test
+    void resendCode_fourthRequestForUnknownEmail_returns429LikeAnExistingOne() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            resendEmptyOk("nobody-flood@test.com");
+        }
+
+        resend("nobody-flood@test.com", 429);
+    }
+
+    @Test
+    void requestReset_fourthRequestForUnknownEmail_returns429LikeAnExistingOne() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            requestResetEmptyOk("nobody-reset@test.com");
+        }
+
+        requestReset("nobody-reset@test.com", 429);
+    }
+
+    @Test
     void requestReset_fourthRequestWithinLimit_returns429AndSendsNoFourthEmail() throws Exception {
         saveUser("resetflood@test.com", true);
         for (int i = 0; i < 3; i++) {
@@ -251,24 +287,68 @@ class ActivationFlowIT {
         activate("mixed@test.com", fresh.getCode(), 200);
         assertTrue(userRepository.findById(user.getId()).orElseThrow().getIsActive());
 
-        requestReset("mixed@test.com", 200);
-        requestReset("mixed@test.com", 429);
+        requestResetEmptyOk("mixed@test.com");
+        requestResetEmptyOk("mixed@test.com");
 
         verify(emailService, times(2)).sendActivationEmail(anyString(), anyString(), anyString());
         verify(emailService, times(1)).sendResetEmail(anyString(), anyString(), anyString());
     }
 
     @Test
-    void requestReset_forInactiveAccount_doesNotConsumeTheActivationResendAllowance() throws Exception {
+    void requestReset_forInactiveOrUnknownEmail_doesNotConsumeTheActivationResendAllowance() throws Exception {
         saveUser("victim@test.com", false);
         for (int i = 0; i < 3; i++) {
-            requestReset("victim@test.com", 400);
+            requestResetEmptyOk("victim@test.com");
         }
         // The request limit is taken before the lookup, so even an inactive or unknown email is refused.
         requestReset("victim@test.com", 429);
-        requestReset("ghost@test.com", 404);
+        requestResetEmptyOk("ghost@test.com");
 
         resend("victim@test.com", 200);
+        verify(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void resendCode_whenSharedEmailAllowanceIsUsedUp_returns200AndSendsNothing() throws Exception {
+        User user = saveUser("busy@test.com", true);
+        for (int i = 0; i < 3; i++) {
+            requestResetEmptyOk("busy@test.com");
+        }
+        verify(emailService, times(3)).sendResetEmail(anyString(), anyString(), anyString());
+        user.setIsActive(false);
+        userRepository.save(user);
+
+        resendEmptyOk("busy@test.com");
+
+        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
+                "busy@test.com", TokenType.ACTIVATION).isEmpty());
+    }
+
+    @Test
+    void resendAndResetRequest_return200WithEmptyBodyAndSendNothing_forUnknownActiveInactiveAndDeactivatedAccounts()
+            throws Exception {
+        saveUser("inactive-x@test.com", false);
+        saveUser("active-x@test.com", true);
+        User off = saveUser("off-x@test.com", true);
+        off.setDeactivated(true);
+        userRepository.save(off);
+        User offInactive = saveUser("off-y@test.com", false);
+        offInactive.setDeactivated(true);
+        userRepository.save(offInactive);
+
+        resendEmptyOk("ghost-x@test.com");
+        resendEmptyOk("active-x@test.com");
+        resendEmptyOk("off-x@test.com");
+        resendEmptyOk("off-y@test.com");
+        requestResetEmptyOk("ghost-x@test.com");
+        requestResetEmptyOk("inactive-x@test.com");
+        requestResetEmptyOk("off-x@test.com");
+        requestResetEmptyOk("off-y@test.com");
+
+        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(0, tokenRepository.count());
     }
 
     @Test
@@ -363,13 +443,13 @@ class ActivationFlowIT {
     }
 
     @Test
-    void resendCode_forDeactivatedUser_returns404LikeUnknownEmailAndSendsNothing() throws Exception {
+    void resendCode_forDeactivatedUser_returns200LikeUnknownEmailAndSendsNothing() throws Exception {
         User user = saveUser("off@test.com", false);
         user.setDeactivated(true);
         userRepository.save(user);
 
-        resend("off@test.com", 404);
-        resend("nobody@test.com", 404);
+        resendEmptyOk("off@test.com");
+        resendEmptyOk("nobody@test.com");
 
         verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
         assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
@@ -408,12 +488,12 @@ class ActivationFlowIT {
     }
 
     @Test
-    void requestReset_forDeactivatedUser_returns400AndSendsNothing() throws Exception {
+    void requestReset_forDeactivatedUser_returns200AndSendsNothing() throws Exception {
         User user = saveUser("off3@test.com", true);
         user.setDeactivated(true);
         userRepository.save(user);
 
-        requestReset("off3@test.com", 400);
+        requestResetEmptyOk("off3@test.com");
 
         verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
     }
