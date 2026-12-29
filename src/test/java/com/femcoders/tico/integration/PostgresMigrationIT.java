@@ -80,7 +80,7 @@ class PostgresMigrationIT {
 
         MigrationInfo[] applied = flyway().info().applied();
 
-        assertTrue(scripts >= 4);
+        assertTrue(scripts >= 5);
         assertEquals(scripts, applied.length);
         for (MigrationInfo info : applied) {
             assertEquals(MigrationState.SUCCESS, info.getState(), info.getScript());
@@ -101,8 +101,25 @@ class PostgresMigrationIT {
         user.setPasswordHash("hash");
         userRepository.saveAndFlush(user);
 
-        User found = userRepository.findByEmail("pg@tico.com").orElseThrow();
+        User found = userRepository.findByEmailIgnoreCase("pg@tico.com").orElseThrow();
         assertEquals("Pg User", found.getName());
+    }
+
+    @Test
+    void should_reject_second_user_whose_email_differs_only_by_case() {
+        User first = new User();
+        first.setName("First");
+        first.setEmail("case@tico.com");
+        first.setPasswordHash("hash");
+        userRepository.saveAndFlush(first);
+
+        User second = new User();
+        second.setName("Second");
+        second.setEmail("Case@Tico.com");
+        second.setPasswordHash("hash");
+
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> userRepository.saveAndFlush(second));
     }
 
     private static Flyway flyway() {

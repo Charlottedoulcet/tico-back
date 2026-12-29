@@ -219,6 +219,61 @@ class UserServiceImplTest {
     }
 
     @Test
+    void should_throw_conflict_and_save_nothing_when_new_email_belongs_to_another_user_in_other_capitals() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "  Taken@TICO.com ", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByEmailIgnoreCase(argThat(e -> "taken@tico.com".equalsIgnoreCase(e.trim()))))
+                .thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).incrementSessionVersion(any());
+    }
+
+    @Test
+    void should_not_conflict_nor_bump_session_when_email_only_changes_capitals() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ANA@Tico.com", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        lenient().when(userRepository.existsByEmailIgnoreCase(any())).thenReturn(true);
+        when(userRepository.save(user)).thenReturn(user);
+        when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+
+        assertDoesNotThrow(() -> userService.updateUser(1L, dto));
+
+        verify(userRepository).save(user);
+        verify(userRepository, never()).incrementSessionVersion(any());
+    }
+
+    @Test
+    void should_bump_session_version_once_when_email_really_changes() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "nueva@tico.com", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByEmailIgnoreCase(any())).thenReturn(false);
+        when(userRepository.save(user)).thenReturn(user);
+        when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+
+        userService.updateUser(1L, dto);
+
+        verify(userRepository, times(1)).incrementSessionVersion(1L);
+    }
+
+    @Test
     void toggleUserActive_whenDeactivatingOwnAccount_throwsBadRequestException() {
         User currentUser = new User();
         currentUser.setId(1L);
@@ -363,7 +418,7 @@ class UserServiceImplTest {
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
-        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
 
         assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
         assertFalse(targetAdmin.getDeactivated());
@@ -380,7 +435,7 @@ class UserServiceImplTest {
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
-        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
 
         assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
     }
@@ -396,7 +451,7 @@ class UserServiceImplTest {
         newOwner.setRoles(Set.of(UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
 
         assertThrows(BadRequestException.class, () -> userService.toggleUserActive(1L, "new@test.com"));
         assertFalse(user.getDeactivated());
@@ -488,11 +543,12 @@ class UserServiceImplTest {
                 .thenReturn(List.of(activeTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of());
-        when(userRepository.findByEmail("newowner@test.com")).thenReturn(Optional.of(newOwner));
+        when(userRepository.findByEmailIgnoreCase(argThat(e -> "newowner@test.com".equalsIgnoreCase(e))))
+                .thenReturn(Optional.of(newOwner));
         when(userRepository.save(targetAdmin)).thenReturn(targetAdmin);
         when(userMapper.toResponseDTO(targetAdmin)).thenReturn(mockResponse);
 
-        UserResponse result = userService.toggleUserActive(1L, "newowner@test.com");
+        UserResponse result = userService.toggleUserActive(1L, "NewOwner@Test.com");
 
         assertNotNull(result);
         assertEquals(newOwner, activeTicket.getAssignedTo());
@@ -515,7 +571,7 @@ class UserServiceImplTest {
 
     @Test
     void loadUserByUsername_whenEmailExists_returnsUserDetails() {
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         UserDetails result = userService.loadUserByUsername("ana@tico.com");
 
@@ -525,7 +581,7 @@ class UserServiceImplTest {
 
     @Test
     void loadUserByUsername_whenEmailNotFound_throwsUsernameNotFoundException() {
-        when(userRepository.findByEmail("noexiste@tico.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@tico.com")).thenReturn(Optional.empty());
 
         assertThrows(UsernameNotFoundException.class,
                 () -> userService.loadUserByUsername("noexiste@tico.com"));

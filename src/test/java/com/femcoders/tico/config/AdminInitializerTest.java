@@ -136,7 +136,7 @@ class AdminInitializerTest {
         employee.setEmail(EMAIL);
         employee.getRoles().add(UserRole.EMPLOYEE);
         lenient().when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-        lenient().when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee));
+        lenient().when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(employee));
         lenient().when(passwordEncoder.encode(PASSWORD)).thenReturn("hashed");
 
         assertDoesNotThrow(this::run);
@@ -163,7 +163,7 @@ class AdminInitializerTest {
     void should_not_log_password_when_it_equals_email_and_email_belongs_to_non_admin() throws Exception {
         configure(EMAIL, NAME, EMAIL);
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(0L);
-        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(new User()));
+        when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(new User()));
 
         run();
 

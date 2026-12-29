@@ -88,7 +88,7 @@ class JWTAuthorizationFilterTest {
         void should_authenticate_with_roles_from_db_when_token_valid() throws Exception {
             User user = buildUser(true, false, 3, UserRole.ADMIN);
             stubToken("validtoken", tokenWith(3, "ROLE_EMPLOYEE"));
-            when(userRepository.findByEmail("user@test.com")).thenReturn(Optional.of(user));
+            when(userRepository.findByEmailIgnoreCase("user@test.com")).thenReturn(Optional.of(user));
 
             filter.doFilter(request, response, chain);
 
@@ -102,7 +102,7 @@ class JWTAuthorizationFilterTest {
         @Test
         void should_return_401_when_user_not_found() throws Exception {
             stubToken("validtoken", tokenWith(0, "ROLE_EMPLOYEE"));
-            when(userRepository.findByEmail("user@test.com")).thenReturn(Optional.empty());
+            when(userRepository.findByEmailIgnoreCase("user@test.com")).thenReturn(Optional.empty());
 
             filter.doFilter(request, response, chain);
 
@@ -112,7 +112,7 @@ class JWTAuthorizationFilterTest {
         @Test
         void should_return_401_when_user_not_active() throws Exception {
             stubToken("validtoken", tokenWith(0, "ROLE_EMPLOYEE"));
-            when(userRepository.findByEmail("user@test.com"))
+            when(userRepository.findByEmailIgnoreCase("user@test.com"))
                     .thenReturn(Optional.of(buildUser(false, false, 0, UserRole.EMPLOYEE)));
 
             filter.doFilter(request, response, chain);
@@ -123,7 +123,7 @@ class JWTAuthorizationFilterTest {
         @Test
         void should_return_401_when_user_deactivated() throws Exception {
             stubToken("validtoken", tokenWith(0, "ROLE_EMPLOYEE"));
-            when(userRepository.findByEmail("user@test.com"))
+            when(userRepository.findByEmailIgnoreCase("user@test.com"))
                     .thenReturn(Optional.of(buildUser(true, true, 0, UserRole.EMPLOYEE)));
 
             filter.doFilter(request, response, chain);
@@ -137,7 +137,7 @@ class JWTAuthorizationFilterTest {
                     .withClaim("userId", 1L)
                     .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
                     .sign(Algorithm.HMAC256("s"))));
-            when(userRepository.findByEmail("user@test.com"))
+            when(userRepository.findByEmailIgnoreCase("user@test.com"))
                     .thenReturn(Optional.of(buildUser(true, false, 0, UserRole.EMPLOYEE)));
 
             filter.doFilter(request, response, chain);
@@ -150,7 +150,7 @@ class JWTAuthorizationFilterTest {
             stubToken("validtoken", tokenWith(0, "ROLE_EMPLOYEE"));
             User other = buildUser(true, false, 0, UserRole.ADMIN);
             other.setId(2L);
-            when(userRepository.findByEmail("user@test.com")).thenReturn(Optional.of(other));
+            when(userRepository.findByEmailIgnoreCase("user@test.com")).thenReturn(Optional.of(other));
 
             filter.doFilter(request, response, chain);
 
@@ -160,12 +160,29 @@ class JWTAuthorizationFilterTest {
         @Test
         void should_return_401_when_session_version_differs() throws Exception {
             stubToken("validtoken", tokenWith(1, "ROLE_EMPLOYEE"));
-            when(userRepository.findByEmail("user@test.com"))
+            when(userRepository.findByEmailIgnoreCase("user@test.com"))
                     .thenReturn(Optional.of(buildUser(true, false, 2, UserRole.EMPLOYEE)));
 
             filter.doFilter(request, response, chain);
 
             assertRefused();
+        }
+
+        @Test
+        void should_authenticate_when_subject_email_has_other_capitals_but_user_id_and_version_match() throws Exception {
+            User user = buildUser(true, false, 3, UserRole.EMPLOYEE);
+            user.setEmail("ana@x.com");
+            stubToken("validtoken", JWT.decode(JWT.create().withSubject("Ana@X.com")
+                    .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
+                    .withClaim("userId", 1L)
+                    .withClaim("sv", 3)
+                    .sign(Algorithm.HMAC256("s"))));
+            when(userRepository.findByEmailIgnoreCase("Ana@X.com")).thenReturn(Optional.of(user));
+
+            filter.doFilter(request, response, chain);
+
+            verify(chain).doFilter(request, response);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         }
 
         @Test

@@ -75,7 +75,7 @@ class AuthServiceImplTest {
         when(securityContext.getAuthentication()).thenReturn(authentication);
         when(authentication.isAuthenticated()).thenReturn(true);
         when(authentication.getPrincipal()).thenReturn("ana@test.com");
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         User result = authService.getAuthenticatedUser();
 
@@ -95,7 +95,7 @@ class AuthServiceImplTest {
         when(securityContext.getAuthentication()).thenReturn(authentication);
         when(authentication.isAuthenticated()).thenReturn(true);
         when(authentication.getPrincipal()).thenReturn("noexiste@test.com");
-        when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@test.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> authService.getAuthenticatedUser());
     }
@@ -103,7 +103,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeEnviarEmail_cuandoDatosCorrectos() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
         when(tokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
         authService.requestReset("ana@test.com");
@@ -115,7 +115,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeLanzarExcepcion_cuandoRateLimitSuperado() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("ana@test.com"));
         verify(tokenRepository, never()).save(any());
@@ -124,7 +124,7 @@ class AuthServiceImplTest {
 
     @Test
     void requestReset_debeLanzarExcepcion_cuandoUsuarioNoExiste() {
-        when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@test.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
         verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
@@ -133,7 +133,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeLanzarExcepcion_cuandoCuentaNoActivada() {
         mockUser.setIsActive(false);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
@@ -143,7 +143,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeLanzarExcepcion_cuandoUsuarioDesactivado() {
         mockUser.setDeactivated(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
@@ -325,7 +325,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeUsarEmailEnMinusculasComoClave() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
-        when(userRepository.findByEmail("Ana@Test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase(any())).thenReturn(Optional.of(mockUser));
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("Ana@Test.com"));
 
@@ -335,7 +335,7 @@ class AuthServiceImplTest {
     @Test
     void requestReset_nuevoTokenEmpiezaConCeroIntentosFallidos() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         authService.requestReset("ana@test.com");
 
@@ -350,7 +350,7 @@ class AuthServiceImplTest {
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("Ghost@Test.com"));
 
-        verify(userRepository, never()).findByEmail(any());
+        verify(userRepository, never()).findByEmailIgnoreCase(any());
         verify(rateLimiterService, never()).tryConsume("ghost@test.com");
         verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
@@ -359,7 +359,7 @@ class AuthServiceImplTest {
     void requestReset_afterCodeIsLockedOut_newCodeAllowsPasswordReset() {
         resetToken(5);
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
         when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
 
         assertThrows(RateLimitException.class, () -> authService

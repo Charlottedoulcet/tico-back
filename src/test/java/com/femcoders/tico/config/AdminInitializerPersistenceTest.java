@@ -57,9 +57,9 @@ class AdminInitializerPersistenceTest {
         initializer("other@tico.com", "Other", "new-password").run(new DefaultApplicationArguments());
 
         assertEquals(1, userRepository.count());
-        User stored = userRepository.findByEmail("existing@tico.com").orElseThrow();
+        User stored = userRepository.findByEmailIgnoreCase("existing@tico.com").orElseThrow();
         assertEquals("Existing", stored.getName());
         assertEquals(hash, stored.getPasswordHash());
-        assertTrue(userRepository.findByEmail("other@tico.com").isEmpty());
+        assertTrue(userRepository.findByEmailIgnoreCase("other@tico.com").isEmpty());
     }
 }

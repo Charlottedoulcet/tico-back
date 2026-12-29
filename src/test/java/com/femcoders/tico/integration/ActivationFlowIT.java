@@ -78,7 +78,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isOk());
 
-        User updated = userRepository.findByEmail("ana@test.com").orElseThrow();
+        User updated = userRepository.findByEmailIgnoreCase("ana@test.com").orElseThrow();
         assertTrue(updated.getIsActive());
         assertTrue(passwordEncoder.matches("newPassword1", updated.getPasswordHash()));
     }
@@ -96,7 +96,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isBadRequest());
 
-        assertFalse(userRepository.findByEmail("carlos@test.com").orElseThrow().getIsActive());
+        assertFalse(userRepository.findByEmailIgnoreCase("carlos@test.com").orElseThrow().getIsActive());
     }
 
     @Test
@@ -130,7 +130,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isOk());
 
-        User updated = userRepository.findByEmail("pedro@test.com").orElseThrow();
+        User updated = userRepository.findByEmailIgnoreCase("pedro@test.com").orElseThrow();
         assertTrue(passwordEncoder.matches("brandNew99", updated.getPasswordHash()));
     }
 
@@ -159,7 +159,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.mensaje").value(org.hamcrest.Matchers.containsString("Espera")));
-        assertFalse(userRepository.findByEmail("lock1@test.com").orElseThrow().getIsActive());
+        assertFalse(userRepository.findByEmailIgnoreCase("lock1@test.com").orElseThrow().getIsActive());
     }
 
     @Test
@@ -183,7 +183,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(good)))
                 .andExpect(status().isTooManyRequests());
 
-        User unchanged = userRepository.findByEmail("lock2@test.com").orElseThrow();
+        User unchanged = userRepository.findByEmailIgnoreCase("lock2@test.com").orElseThrow();
         assertEquals("hashed_temp", unchanged.getPasswordHash());
     }
 
@@ -206,7 +206,7 @@ class ActivationFlowIT {
                 .orElseThrow();
         assertEquals(0, fresh.getFailedAttempts());
         activate("lock3@test.com", fresh.getCode(), 200);
-        assertTrue(userRepository.findByEmail("lock3@test.com").orElseThrow().getIsActive());
+        assertTrue(userRepository.findByEmailIgnoreCase("lock3@test.com").orElseThrow().getIsActive());
     }
 
     @Test
@@ -385,7 +385,7 @@ class ActivationFlowIT {
 
         activate("off2@test.com", "ABC123", 404);
 
-        User after = userRepository.findByEmail("off2@test.com").orElseThrow();
+        User after = userRepository.findByEmailIgnoreCase("off2@test.com").orElseThrow();
         assertFalse(after.getIsActive());
         assertEquals("hashed_temp", after.getPasswordHash());
         assertEquals(0, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
@@ -404,7 +404,7 @@ class ActivationFlowIT {
                 .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("back@test.com", TokenType.ACTIVATION)
                 .orElseThrow().getCode(), 200);
 
-        assertTrue(userRepository.findByEmail("back@test.com").orElseThrow().getIsActive());
+        assertTrue(userRepository.findByEmailIgnoreCase("back@test.com").orElseThrow().getIsActive());
     }
 
     @Test
@@ -432,7 +432,7 @@ class ActivationFlowIT {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isNotFound());
 
-        assertEquals("hashed_temp", userRepository.findByEmail("off4@test.com").orElseThrow().getPasswordHash());
+        assertEquals("hashed_temp", userRepository.findByEmailIgnoreCase("off4@test.com").orElseThrow().getPasswordHash());
     }
 
     private User saveUser(String email, boolean active) {

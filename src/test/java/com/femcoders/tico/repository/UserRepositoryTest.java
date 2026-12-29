@@ -46,15 +46,22 @@ class UserRepositoryTest {
 
     @Test
     void findByEmail_whenExists_returnsUser() {
-        Optional<User> result = userRepository.findByEmail("admin@test.com");
+        Optional<User> result = userRepository.findByEmailIgnoreCase("admin@test.com");
 
         assertTrue(result.isPresent());
         assertEquals("admin@test.com", result.get().getEmail());
     }
 
     @Test
+    void should_find_and_detect_user_when_email_is_typed_with_other_capitals() {
+        assertEquals(adminUser.getId(), userRepository.findByEmailIgnoreCase("ADMIN@Test.COM").orElseThrow().getId());
+        assertTrue(userRepository.existsByEmailIgnoreCase("Admin@TEST.com"));
+        assertFalse(userRepository.existsByEmailIgnoreCase("noexiste@test.com"));
+    }
+
+    @Test
     void findByEmail_whenNotExists_returnsEmpty() {
-        Optional<User> result = userRepository.findByEmail("noexiste@test.com");
+        Optional<User> result = userRepository.findByEmailIgnoreCase("noexiste@test.com");
 
         assertTrue(result.isEmpty());
     }
@@ -83,7 +90,7 @@ class UserRepositoryTest {
 
     @Test
     void save_whenDeactivatedNotSet_defaultsToFalse() {
-        assertFalse(userRepository.findByEmail("admin@test.com").orElseThrow().getDeactivated());
+        assertFalse(userRepository.findByEmailIgnoreCase("admin@test.com").orElseThrow().getDeactivated());
     }
 
     private User saveAdmin(String email, boolean active, boolean deactivated) {

@@ -145,7 +145,7 @@ class ActivationServiceImplTest {
 
     @Test
     void resendCode_whenUserNotFound_throwsNotFoundException() {
-        when(userRepository.findByEmail("noexiste@tico.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@tico.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> activationService.resendCode("noexiste@tico.com"));
     }
@@ -154,7 +154,7 @@ class ActivationServiceImplTest {
     void resendCode_whenAccountAlreadyActive_throwsIllegalState() {
         user.setIsActive(true);
 
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         assertThrows(IllegalStateException.class, () -> activationService.resendCode("ana@tico.com"));
     }
@@ -162,7 +162,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenAccountInactive_invalidatesOldTokensAndSendsEmail() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");
 
@@ -176,7 +176,7 @@ class ActivationServiceImplTest {
     void resendCode_whenUserDeactivated_throwsSameErrorAsUnknownEmailAndDoesNothing(boolean wasActivated) {
         user.setIsActive(wasActivated);
         user.setDeactivated(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
                 () -> activationService.resendCode("ana@tico.com"));
@@ -305,7 +305,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenRateLimitExceeded_throwsRateLimitAndCreatesNothing() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        lenient().when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         RateLimitException ex = assertThrows(RateLimitException.class, () -> activationService.resendCode("ana@tico.com"));
 
@@ -318,7 +318,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenMixedCaseEmail_usesLowercaseKeyForLimit() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmail(any())).thenReturn(Optional.of(user));
+        lenient().when(userRepository.findByEmailIgnoreCase(any())).thenReturn(Optional.of(user));
 
         assertThrows(RateLimitException.class, () -> activationService.resendCode("Ana@Tico.com"));
 
@@ -328,7 +328,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenWithinLimit_sendsEmailAndNewTokenStartsWithZeroFailures() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");
 
