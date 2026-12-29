@@ -251,6 +251,7 @@ class TicketServiceImplTest {
         ticket.setAssignedTo(admin);
         ticket.setStatus(TicketStatus.CLOSED);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
         ticketService.closeTicket(1L, "Problema resuelto");

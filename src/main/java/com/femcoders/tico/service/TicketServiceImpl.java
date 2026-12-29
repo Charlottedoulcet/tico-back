@@ -273,13 +273,14 @@ public class TicketServiceImpl implements TicketService {
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
                 boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
 
+                String storedMessage = ticket.getClosingMessage();
                 if (!creatorIsAdmin) {
                         eventPublisher.publishEvent(new TicketEmailEvent(
                                         "CLOSED",
                                         ticket.getCreatedBy().getEmail(),
                                         ticket.getCreatedBy().getName(),
                                         ticket.getEmailSubject(),
-                                        null));
+                                        storedMessage != null && !storedMessage.isBlank() ? storedMessage : null));
                 }
                 if (creatorDiffFromCurrent) {
                         notificationService.create(
