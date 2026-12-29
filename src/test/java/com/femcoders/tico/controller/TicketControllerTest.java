@@ -271,6 +271,7 @@ class TicketControllerTest {
         when(ticketService.getTicketById(1L)).thenReturn(withLabel);
         when(ticketService.getAllTickets(any())).thenReturn(new PageImpl<>(List.of(withLabel), PageRequest.of(0, 20), 1));
         when(ticketService.createTicket(any())).thenReturn(withLabel);
+        when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null)).thenReturn(withLabel);
 
         mockMvc.perform(get("/api/tickets/1/detail"))
                 .andExpect(status().isOk())
@@ -284,6 +285,11 @@ class TicketControllerTest {
         mockMvc.perform(post("/api/tickets").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Titulo test\",\"description\":\"Descripcion test larga\",\"priority\":\"HIGH\"}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.createdById").value(5))
+                .andExpect(jsonPath("$.labels[0].id").value(9));
+        mockMvc.perform(patch("/api/tickets/1/status").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdById").value(5))
                 .andExpect(jsonPath("$.labels[0].id").value(9));
     }
