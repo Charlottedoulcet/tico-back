@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.femcoders.tico.dto.request.AssignAdminRequest;
@@ -26,6 +27,8 @@ import com.femcoders.tico.dto.request.TicketCreateRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.service.TicketService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 
 @RestController
@@ -61,57 +64,81 @@ public class TicketController {
         return ResponseEntity.ok(ticketsService.getTicketsByAdmin(pageable));
     }
 
+    @Operation(summary = "Assign an admin to a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PatchMapping("/{id}/assign-admin")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> assignAdmin(
             @PathVariable Long id,
             @Valid @RequestBody AssignAdminRequest dto) {
-        return new ResponseEntity<>(ticketsService.assignAdmin(id, dto.adminId()), HttpStatus.OK);
+        return new ResponseEntity<>(ticketsService.assignAdmin(id, dto.adminId(), dto.version()), HttpStatus.OK);
     }
 
+    @Operation(summary = "Change the priority of a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PatchMapping("/{id}/priority")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> changePriority(
             @PathVariable Long id,
             @Valid @RequestBody ChangePriorityRequest dto) {
-        return new ResponseEntity<>(ticketsService.changePriority(id, dto.priority()), HttpStatus.OK);
+        return new ResponseEntity<>(ticketsService.changePriority(id, dto.priority(), dto.version()), HttpStatus.OK);
     }
 
+    @Operation(summary = "Change the status of a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> changeStatus(
             @PathVariable Long id,
             @Valid @RequestBody ChangeStatusRequest dto) {
-        return new ResponseEntity<>(ticketsService.changeStatus(id, dto.status()), HttpStatus.OK);
+        return new ResponseEntity<>(ticketsService.changeStatus(id, dto.status(), dto.version()), HttpStatus.OK);
     }
 
+    @Operation(summary = "Close a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PatchMapping("/{id}/close")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> closeTicket(
             @PathVariable Long id,
             @Valid @RequestBody CloseTicketRequest dto) {
-        return new ResponseEntity<>(ticketsService.closeTicket(id, dto.closingMessage()), HttpStatus.OK);
+        return new ResponseEntity<>(ticketsService.closeTicket(id, dto.closingMessage(), dto.version()), HttpStatus.OK);
     }
 
+    @Operation(summary = "Reopen a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PatchMapping("/{id}/reopen")
-    public ResponseEntity<TicketResponse> reopenTicket(@PathVariable Long id) {
-        return new ResponseEntity<>(ticketsService.reopenTicket(id), HttpStatus.OK);
+    public ResponseEntity<TicketResponse> reopenTicket(@PathVariable Long id,
+            @RequestParam(required = false) Long version) {
+        return new ResponseEntity<>(ticketsService.reopenTicket(id, version), HttpStatus.OK);
     }
 
+    @Operation(summary = "Add a label to a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @PostMapping("/{id}/labels/{labelId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> assignLabel(
             @PathVariable Long id,
-            @PathVariable Long labelId) {
-        return new ResponseEntity<>(ticketsService.assignLabel(id, labelId), HttpStatus.OK);
+            @PathVariable Long labelId,
+            @RequestParam(required = false) Long version) {
+        return new ResponseEntity<>(ticketsService.assignLabel(id, labelId, version), HttpStatus.OK);
     }
 
+    @Operation(summary = "Remove a label from a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket updated")
+    @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
     @DeleteMapping("/{id}/labels/{labelId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> removeLabel(
             @PathVariable Long id,
-            @PathVariable Long labelId) {
-        return new ResponseEntity<>(ticketsService.removeLabel(id, labelId), HttpStatus.OK);
+            @PathVariable Long labelId,
+            @RequestParam(required = false) Long version) {
+        return new ResponseEntity<>(ticketsService.removeLabel(id, labelId, version), HttpStatus.OK);
     }
 
     @GetMapping("/{id}/detail")

@@ -12,12 +12,15 @@ import com.femcoders.tico.dto.response.NotificationResponse;
 import com.femcoders.tico.dto.response.NotificationSummaryResponse;
 import com.femcoders.tico.entity.TicketMessage;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.exception.InvalidValueException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.TicketMessageRepository;
 
 @Service
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
+
+  private static final int MAX_PAGE_SIZE = 100;
 
   private final TicketMessageRepository ticketMessageRepository;
   private final AuthService authService;
@@ -52,6 +55,13 @@ public class NotificationServiceImpl implements NotificationService {
 
   @Override
   public NotificationSummaryResponse getPaginatedSummary(int page, int size) {
+    if (page < 0) {
+      throw new InvalidValueException("La página no puede ser negativa");
+    }
+    if (size < 1) {
+      throw new InvalidValueException("El tamaño de página debe ser al menos 1");
+    }
+    size = Math.min(size, MAX_PAGE_SIZE);
     Long userId = authService.getAuthenticatedUser().getId();
     long unreadCount = ticketMessageRepository.countByRecipientIdAndIsReadFalse(userId);
     Pageable pageable = PageRequest.of(page, size);

@@ -20,12 +20,12 @@ import java.sql.Statement;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * V5 (indexes and database rules) on a real PostgreSQL (Docker required). Each test starts
- * from a database at V4, seeds it, then upgrades it.
+ * V6 (indexes and database rules) on a real PostgreSQL (Docker required). Each test starts
+ * from a database at V5, seeds it, then upgrades it.
  */
 @Tag("docker")
 @Testcontainers
-class PostgresV5MigrationIT {
+class PostgresV6MigrationIT {
 
     private static final String FOREIGN_KEY_VIOLATION = "23503";
     private static final String UNIQUE_VIOLATION = "23505";
@@ -34,9 +34,9 @@ class PostgresV5MigrationIT {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     @BeforeEach
-    void databaseAtV4WithValidData() throws SQLException {
-        flyway("4").clean();
-        flyway("4").migrate();
+    void databaseAtV5WithValidData() throws SQLException {
+        flyway("5").clean();
+        flyway("5").migrate();
         execute("insert into users (created_at, email, name, password_hash) values "
                 + "(now(), 'a@tico.com', 'A', 'hash'), (now(), 'b@tico.com', 'B', 'hash'), "
                 + "(now(), 'c@tico.com', 'C', 'hash')");
@@ -50,10 +50,10 @@ class PostgresV5MigrationIT {
     }
 
     @Test
-    void should_upgrade_a_v4_database_and_keep_every_row() throws SQLException {
+    void should_upgrade_a_v5_database_and_keep_every_row() throws SQLException {
         flyway("latest").migrate();
 
-        assertEquals("5", flyway("latest").info().current().getVersion().getVersion());
+        assertEquals("6", flyway("latest").info().current().getVersion().getVersion());
         assertEquals(3, count("users"));
         assertEquals(3, count("user_roles"));
         assertEquals(1, count("labels"));
@@ -160,7 +160,7 @@ class PostgresV5MigrationIT {
 
         assertTrue(e.getMessage().contains(problem), e.getMessage());
         assertTrue(e.getMessage().contains(rows), e.getMessage());
-        assertEquals("4", flyway("latest").info().current().getVersion().getVersion());
+        assertEquals("5", flyway("latest").info().current().getVersion().getVersion());
     }
 
     private static void assertRejected(String sqlState, String constraint, String sql) {

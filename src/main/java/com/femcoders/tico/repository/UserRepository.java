@@ -19,6 +19,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     public Optional<User> findByEmail(String email);
 
+    public boolean existsByEmail(String email);
+
+    public boolean existsByEmailAndIdNot(String email, Long id);
+
     public List<User> findByRolesContaining(UserRole role);
 
     public Page<User> findByRolesContaining(UserRole role, Pageable pageable);

@@ -11,7 +11,7 @@ begin
     from ticket_message m
     where not exists (select 1 from tickets t where t.id = m.ticket_id);
     if bad is not null then
-        raise exception 'V5 stopped: ticket_message rows point to a missing ticket (ids: %)', bad;
+        raise exception 'V6 stopped: ticket_message rows point to a missing ticket (ids: %)', bad;
     end if;
 
     select string_agg(m.id::text, ', ' order by m.id) into bad
@@ -19,21 +19,21 @@ begin
     where m.recipient_id is not null
       and not exists (select 1 from users u where u.id = m.recipient_id);
     if bad is not null then
-        raise exception 'V5 stopped: ticket_message rows point to a missing recipient (ids: %)', bad;
+        raise exception 'V6 stopped: ticket_message rows point to a missing recipient (ids: %)', bad;
     end if;
 
     select string_agg(distinct d.user_id::text, ', ') into bad
     from (select user_id from user_roles where role is not null
           group by user_id, role having count(*) > 1) d;
     if bad is not null then
-        raise exception 'V5 stopped: user_roles holds the same role twice (user_id: %)', bad;
+        raise exception 'V6 stopped: user_roles holds the same role twice (user_id: %)', bad;
     end if;
 
     select string_agg(l.id::text, ', ' order by l.id) into bad
     from labels l
     where exists (select 1 from labels o where o.id <> l.id and lower(o.name) = lower(l.name));
     if bad is not null then
-        raise exception 'V5 stopped: labels names differ only by capital letters (ids: %)', bad;
+        raise exception 'V6 stopped: labels names differ only by capital letters (ids: %)', bad;
     end if;
 end $$;
 
