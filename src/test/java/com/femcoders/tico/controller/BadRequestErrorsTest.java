@@ -5,7 +5,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -30,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.exception.ExceptionResponseBuilder;
+import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.CustomAuthenticationManager;
 import com.femcoders.tico.security.JwtTokenService;
@@ -56,6 +56,8 @@ class BadRequestErrorsTest {
     @MockitoBean private RateLimiterService rateLimiterService;
     @MockitoBean private UserRepository userRepository;
     @MockitoBean private JpaMetamodelMappingContext jpaMetamodelMappingContext;
+
+    private static final String NEUTRAL_MESSAGE = "El cuerpo de la petición no se puede leer";
 
     @Autowired private MockMvc mockMvc;
 
@@ -103,8 +105,7 @@ class BadRequestErrorsTest {
         mockMvc.perform(post("/api/labels").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\": "))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string(Matchers.not(Matchers.containsStringIgnoringCase("prioridad"))))
-                .andExpect(content().string(Matchers.not(Matchers.containsStringIgnoringCase("estado"))));
+                .andExpect(jsonPath("$.mensaje").value(NEUTRAL_MESSAGE));
     }
 
     @Test
@@ -113,7 +114,16 @@ class BadRequestErrorsTest {
         mockMvc.perform(post("/api/labels").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string(Matchers.not(Matchers.containsStringIgnoringCase("prioridad"))))
-                .andExpect(content().string(Matchers.not(Matchers.containsStringIgnoringCase("estado"))));
+                .andExpect(jsonPath("$.mensaje").value(NEUTRAL_MESSAGE));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void should_return_404_with_existing_message_when_resource_not_found() throws Exception {
+        when(labelService.getAllLabels(any())).thenThrow(new ResourceNotFoundException("Label", "id", 7L));
+
+        mockMvc.perform(get("/api/labels"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensaje").value("Label no encontrado/a con id: '7'"));
     }
 }
