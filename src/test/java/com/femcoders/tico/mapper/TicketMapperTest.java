@@ -61,6 +61,7 @@ class TicketMapperTest {
         assertEquals("Employee Test", result.createdByName());
         assertEquals(2L, result.assignedToId());
         assertEquals("Admin Test", result.assignedToName());
+        assertEquals(4L, result.version());
     }
 
     @Test
@@ -133,6 +134,7 @@ class TicketMapperTest {
         ticket.setCreatedBy(employee);
         ticket.setAssignedTo(admin);
         ticket.setLabels(new HashSet<>(Set.of(label)));
+        ticket.setVersion(4L);
 
         return ticket;
     }

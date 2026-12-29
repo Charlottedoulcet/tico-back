@@ -2,7 +2,6 @@ package com.femcoders.tico.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -57,7 +56,7 @@ public class EmailService {
                 case "STATUS_CHANGED" -> sendStatusChangedEmail(
                         event.toEmail(), event.userName(), event.emailSubject(), event.extraParam());
                 case "CLOSED" -> sendTicketClosedEmail(
-                        event.toEmail(), event.userName(), event.emailSubject());
+                        event.toEmail(), event.userName(), event.emailSubject(), event.extraParam());
                 case "REOPENED" -> sendTicketReopenedEmail(
                         event.toEmail(), event.userName(), event.emailSubject());
                 case "NEW_MESSAGE" -> sendNewMessageEmail(
@@ -135,12 +134,19 @@ public class EmailService {
         send(toEmail, emailSubject, body);
     }
 
-    public void sendTicketClosedEmail(String toEmail, String userName, String emailSubject) {
+    public void sendTicketClosedEmail(String toEmail, String userName, String emailSubject, String closingMessage) {
         String safeUserName = HtmlUtils.htmlEscape(userName);
         String safeSubject = HtmlUtils.htmlEscape(emailSubject);
+        String messageBlock = "";
+        if (closingMessage != null && !closingMessage.isBlank()) {
+            messageBlock = "<p style='margin-top:16px;padding:12px 20px;background:#f9f9f9;border-left:3px solid #f28a2e;" +
+                    "border-radius:4px;font-style:italic;color:#555;text-align:center;'>" +
+                    "&ldquo;" + HtmlUtils.htmlEscape(closingMessage) + "&rdquo;</p>";
+        }
         String body = "<p>Hola <strong>" + safeUserName + "</strong>,</p>" +
                 "<p>Tu ticket ha sido cerrado.</p>" +
                 "<p><strong>Ticket:</strong> " + safeSubject + "</p>" +
+                messageBlock +
                 "<p>Si necesitas reabrir el ticket puedes hacerlo desde la plataforma.</p>" +
                 tmpl.cta("Ir a TICO");
         send(toEmail, emailSubject, body);
@@ -181,7 +187,7 @@ public class EmailService {
             helper.setText(tmpl.wrap(bodyHtml), true);
             helper.addInline("logo", new ClassPathResource("images/logoTico.png"));
             mailSender.send(message);
-        } catch (MessagingException | MailException e) {
+        } catch (MessagingException | RuntimeException e) {
             // The original exception is not kept as cause: its message can carry the recipient, and
             // whoever logs the stack trace later would write it out.
             throw new RuntimeException("Error al enviar email (destinatario enmascarado en logs): "

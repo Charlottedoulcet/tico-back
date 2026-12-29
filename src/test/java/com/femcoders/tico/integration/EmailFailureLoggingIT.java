@@ -117,4 +117,15 @@ class EmailFailureLoggingIT {
         assertThat(allLogsWithStackTraces()).anyMatch(l -> l.contains("550 rejected"));
         assertThat(allLogsWithStackTraces()).noneMatch(l -> l.contains("user name"));
     }
+
+    @Test
+    void should_not_log_address_when_sending_fails_with_an_unexpected_runtime_error() throws Exception {
+        saveUser(true);
+        when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException("no session for " + ADDRESS));
+
+        postEmailRequest("/api/auth/password/request");
+
+        assertThat(allLogsWithStackTraces()).anyMatch(l -> l.contains("IllegalStateException"));
+        assertThat(allLogsWithStackTraces()).noneMatch(l -> l.contains("user name"));
+    }
 }
