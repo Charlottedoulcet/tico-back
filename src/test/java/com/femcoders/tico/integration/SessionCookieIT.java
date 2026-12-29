@@ -51,6 +51,8 @@ class SessionCookieIT {
     private EntityManager entityManager;
     @Value("${JWT_SECRET}")
     private String jwtSecret;
+    @Value("${JWT_EXPIRATION}")
+    private long jwtExpiration;
 
     @Test
     void should_set_session_cookie_with_same_jwt_as_header_when_login_succeeds() throws Exception {
@@ -67,7 +69,7 @@ class SessionCookieIT {
         String jwt = setCookie.substring((COOKIE + "=").length(), setCookie.indexOf(';'));
         assertThat(res.getHeader("Authorization")).isEqualTo("Bearer " + jwt);
         assertThat(setCookie).contains("HttpOnly").contains("Path=/").contains("SameSite=Lax")
-                .contains("Max-Age=3600").contains("Secure");
+                .contains("Max-Age=" + jwtExpiration / 1000).contains("Secure");
     }
 
     @Test
@@ -191,7 +193,7 @@ class SessionCookieIT {
                 get("/api/auth/me").header("Authorization", "Bearer " + jwt))) {
             mockMvc.perform(req)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").value(user.getId()))
+                    .andExpect(jsonPath("$.userId").value(user.getId()))
                     .andExpect(jsonPath("$.name").value("Test User"))
                     .andExpect(jsonPath("$.email").value("c9@test.com"))
                     .andExpect(jsonPath("$.roles[0]").exists())

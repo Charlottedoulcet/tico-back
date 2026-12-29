@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -146,6 +147,7 @@ public class JWTAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         roles);
 
     response.addHeader("Authorization", "Bearer " + token);
+    response.addHeader(HttpHeaders.SET_COOKIE, jwtTokenService.sessionCookie(token).toString());
     response.setContentType("application/json");
     response.setCharacterEncoding("UTF-8");
     new ObjectMapper().writeValue(response.getWriter(), authResponse);

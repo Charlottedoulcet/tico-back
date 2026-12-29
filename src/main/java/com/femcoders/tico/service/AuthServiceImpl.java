@@ -54,6 +54,12 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    public void logout() {
+        userRepository.incrementSessionVersion(getAuthenticatedUser().getId());
+    }
+
+    @Override
+    @Transactional
     public void requestReset(String email) {
         // Separate allowance, taken before the lookup so unknown and inactive emails are limited too.
         if (!rateLimiterService.tryConsume(RESET_REQUEST_KEY_PREFIX + email.toLowerCase())) {

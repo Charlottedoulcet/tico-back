@@ -7,6 +7,8 @@ public interface AuthService {
 
      public User getAuthenticatedUser();
 
+     public void logout();
+
      public void requestReset(String email);
 
      public void confirmReset(ResetPasswordConfirmRequest dto);

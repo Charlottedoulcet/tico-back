@@ -2,6 +2,7 @@ package com.femcoders.tico.security.filter;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,6 +24,7 @@ import com.femcoders.tico.security.UserDetail;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -45,13 +47,21 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
       throws IOException, ServletException {
 
     String header = request.getHeader("Authorization");
+    String token = null;
+    if (header != null && header.startsWith("Bearer ")) {
+      token = header.replace("Bearer ", "");
+    } else if (request.getCookies() != null) {
+      token = Arrays.stream(request.getCookies())
+          .filter(c -> JwtTokenService.SESSION_COOKIE.equals(c.getName()))
+          .map(Cookie::getValue)
+          .findFirst()
+          .orElse(null);
+    }
 
-    if (header == null || !header.startsWith("Bearer ")) {
+    if (token == null) {
       chain.doFilter(request, response);
       return;
     }
-
-    String token = header.replace("Bearer ", "");
 
     try {
       DecodedJWT decodedJWT = jwtTokenService.verify(token);
