@@ -3,6 +3,8 @@ package com.femcoders.tico.repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -31,6 +33,9 @@ import jakarta.persistence.metamodel.SingularAttribute;
 public final class TicketSpecification {
 
     private static final char ESCAPE = '\\';
+
+    /** A ticket key: digits with an optional case-insensitive "TIC-" prefix. */
+    private static final Pattern TICKET_KEY = Pattern.compile("^(?i:TIC-)?(\\d+)$");
 
     private TicketSpecification() {
     }
@@ -72,10 +77,22 @@ public final class TicketSpecification {
             }
             if (filter.search() != null && !filter.search().isBlank()) {
                 String pattern = "%" + escape(filter.search().toLowerCase(Locale.ROOT)) + "%";
-                predicates.add(cb.like(cb.lower(root.get("title")), pattern, ESCAPE));
+                Predicate title = cb.like(cb.lower(root.get("title")), pattern, ESCAPE);
+                Matcher key = TICKET_KEY.matcher(filter.search().trim());
+                Long id = key.matches() ? parseId(key.group(1)) : null;
+                predicates.add(id == null ? title : cb.or(title, cb.equal(root.get("id"), id)));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** Returns null when the digits do not fit in a Long, so no ID condition is added. */
+    private static Long parseId(String digits) {
+        try {
+            return Long.valueOf(digits);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** Priority and status are stored as text, so their sort must follow the enum order instead. */
