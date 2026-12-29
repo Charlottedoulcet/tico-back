@@ -41,9 +41,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(LastActiveAdminIT.CountBarrierConfig.class)
 class LastActiveAdminIT {
 
-    private static volatile CyclicBarrier beforeCount;
+    private static volatile CyclicBarrier afterCount;
 
-    /** Wraps the repository so that every active-admin count first waits at the barrier, when one is set. */
+    /** Wraps the repository so that every active-admin count waits at the barrier after it has returned, when one is set. */
     @TestConfiguration
     static class CountBarrierConfig {
         @Bean
@@ -56,7 +56,13 @@ class LastActiveAdminIT {
                     }
                     return Proxy.newProxyInstance(UserRepository.class.getClassLoader(),
                             new Class<?>[] { UserRepository.class }, (proxy, method, args) -> {
-                                CyclicBarrier barrier = beforeCount;
+                                Object result;
+                                try {
+                                    result = method.invoke(bean, args);
+                                } catch (InvocationTargetException e) {
+                                    throw e.getCause();
+                                }
+                                CyclicBarrier barrier = afterCount;
                                 if (barrier != null && method.getName().equals("countActiveAdmins")) {
                                     try {
                                         barrier.await(500, TimeUnit.MILLISECONDS);
@@ -64,11 +70,7 @@ class LastActiveAdminIT {
                                         // the other request waits for the lock: expected when the lock works
                                     }
                                 }
-                                try {
-                                    return method.invoke(bean, args);
-                                } catch (InvocationTargetException e) {
-                                    throw e.getCause();
-                                }
+                                return result;
                             });
                 }
             };
@@ -85,7 +87,7 @@ class LastActiveAdminIT {
     @AfterEach
     void cleanUp() {
         SecurityContextHolder.clearContext();
-        beforeCount = null;
+        afterCount = null;
         userRepository.deleteAllById(createdIds);
     }
 
@@ -94,9 +96,10 @@ class LastActiveAdminIT {
         User a = saveAdmin("race-a@test.com");
         User b = saveAdmin("race-b@test.com");
 
-        // Both transactions meet just before counting. Without the row lock both would count 2 admins;
-        // with it the second one is blocked on the lock, so the first gives up waiting and carries on.
-        beforeCount = new CyclicBarrier(2);
+        // Both transactions meet right after counting, before either can update. Without the row lock both
+        // have counted 2 admins and both proceed; with it the second one is blocked on the lock, so the
+        // first gives up waiting at the barrier and carries on.
+        afterCount = new CyclicBarrier(2);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
