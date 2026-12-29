@@ -184,4 +184,24 @@ class TicketListFiltersWebTest {
         mockMvc.perform(get("/api/tickets").param("status", "OPEN")).andExpect(status().isForbidden());
         verifyNoInteractions(ticketService);
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+    @WithMockUser(roles = "ADMIN")
+    void should_pass_ticket_key_search_unchanged_to_service_when_searching_by_id(String url) throws Exception {
+        when(ticketService.getAllTickets(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+        when(ticketService.getTicketsByUser(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+        when(ticketService.getTicketsByAdmin(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+
+        mockMvc.perform(get(url).param("search", "TIC-12")).andExpect(status().isOk());
+
+        TicketFilterRequest expected = new TicketFilterRequest(null, null, null, null, "TIC-12");
+        if (url.endsWith("/my-tickets")) {
+            verify(ticketService).getTicketsByUser(eq(expected), any());
+        } else if (url.endsWith("/assigned")) {
+            verify(ticketService).getTicketsByAdmin(eq(expected), any());
+        } else {
+            verify(ticketService).getAllTickets(eq(expected), any());
+        }
+    }
 }
