@@ -15,7 +15,9 @@ import com.femcoders.tico.enums.TicketStatus;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaBuilder.SimpleCase;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
@@ -105,11 +107,13 @@ public final class TicketSpecification {
     }
 
     private static Path<?> path(Root<Ticket> root, String property) {
-        Path<?> path = root;
-        for (String part : property.split("\\.")) {
-            path = path.get(part);
+        // Left joins keep the tickets whose optional association is empty, like the count query does.
+        String[] parts = property.split("\\.");
+        From<?, ?> from = root;
+        for (int i = 0; i < parts.length - 1; i++) {
+            from = from.join(parts[i], JoinType.LEFT);
         }
-        return path;
+        return from.get(parts[parts.length - 1]);
     }
 
     private static String escape(String value) {

@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -133,8 +134,11 @@ public class TicketServiceImpl implements TicketService {
         private Page<Ticket> findPage(Specification<Ticket> spec, Pageable pageable) {
                 Pageable sorted = withIdTieBreak(pageable);
                 if (sorted.isPaged() && TicketSpecification.hasBusinessOrder(sorted.getSort())) {
-                        return ticketsRepository.findAll(spec.and(TicketSpecification.orderedBy(sorted.getSort())),
+                        Page<Ticket> page = ticketsRepository.findAll(
+                                        spec.and(TicketSpecification.orderedBy(sorted.getSort())),
                                         PageRequest.of(sorted.getPageNumber(), sorted.getPageSize()));
+                        // Report the requested sort, not the unsorted request used to run the query.
+                        return new PageImpl<>(page.getContent(), sorted, page.getTotalElements());
                 }
                 return ticketsRepository.findAll(spec, sorted);
         }

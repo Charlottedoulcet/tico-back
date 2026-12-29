@@ -341,6 +341,29 @@ class TicketServiceListFiltersTest {
     }
 
     @Test
+    void should_keep_unassigned_tickets_and_report_the_sort_when_sorting_by_priority_and_assignee_name() {
+        ticket("assigned low", TicketStatus.OPEN, TicketPriority.LOW, employee, adminA);
+        ticket("unassigned low", TicketStatus.OPEN, TicketPriority.LOW, employee, null);
+        ticket("assigned high", TicketStatus.OPEN, TicketPriority.HIGH, employee, adminB);
+        ticket("unassigned high", TicketStatus.OPEN, TicketPriority.HIGH, employee, null);
+        entityManager.flush();
+        entityManager.clear();
+        Sort sort = Sort.by(Sort.Order.asc("priority"), Sort.Order.asc("assignedTo.name"));
+
+        List<String> seen = new java.util.ArrayList<>();
+        for (int p = 0; p < 2; p++) {
+            Page<TicketResponse> page = ticketService.getAllTickets(noFilter(), PageRequest.of(p, 2, sort));
+            assertEquals(4, page.getTotalElements());
+            assertNotNull(page.getSort().getOrderFor("priority"));
+            seen.addAll(orderedTitles(page));
+        }
+
+        assertEquals(4, new java.util.HashSet<>(seen).size());
+        assertEquals(List.of("assigned low", "assigned high"),
+                seen.stream().filter(t -> t.startsWith("assigned")).toList());
+    }
+
+    @Test
     void should_not_run_one_query_per_ticket_when_listing_a_page() {
         for (int i = 0; i < 8; i++) {
             ticket("t" + i, TicketStatus.OPEN, i % 2 == 0 ? employee : otherEmployee,

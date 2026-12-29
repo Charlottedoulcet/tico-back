@@ -2,6 +2,7 @@ package com.femcoders.tico.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -79,7 +80,7 @@ class TicketListFiltersWebTest {
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(ticketService).getAllTickets(filter.capture(), pageable.capture());
-        assertEquals(new TicketFilterRequest(List.of(TicketStatus.OPEN), TicketPriority.HIGH, 3L, 4L, "login", null),
+        assertEquals(new TicketFilterRequest(TicketStatus.OPEN, TicketPriority.HIGH, 3L, 4L, "login"),
                 filter.getValue());
         assertEquals(1, pageable.getValue().getPageNumber());
         assertEquals(2, pageable.getValue().getPageSize());
@@ -96,7 +97,7 @@ class TicketListFiltersWebTest {
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(ticketService).getAllTickets(filter.capture(), pageable.capture());
-        assertEquals(new TicketFilterRequest(null, null, null, null, null, null), filter.getValue());
+        assertEquals(new TicketFilterRequest(null, null, null, null, null), filter.getValue());
         assertEquals(20, pageable.getValue().getPageSize());
         assertEquals(Sort.Order.desc("createdAt"), pageable.getValue().getSort().getOrderFor("createdAt"));
     }
@@ -111,7 +112,7 @@ class TicketListFiltersWebTest {
 
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         verify(ticketService).getTicketsByUser(filter.capture(), any());
-        assertEquals(new TicketFilterRequest(List.of(TicketStatus.CLOSED), null, null, null, "a", null), filter.getValue());
+        assertEquals(new TicketFilterRequest(TicketStatus.CLOSED, null, null, null, "a"), filter.getValue());
     }
 
     @Test
@@ -124,7 +125,7 @@ class TicketListFiltersWebTest {
 
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         verify(ticketService).getTicketsByAdmin(filter.capture(), any());
-        assertEquals(new TicketFilterRequest(null, TicketPriority.LOW, 9L, null, null, null), filter.getValue());
+        assertEquals(new TicketFilterRequest(null, TicketPriority.LOW, 9L, null, null), filter.getValue());
     }
 
     @Test
@@ -138,11 +139,7 @@ class TicketListFiltersWebTest {
 
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         verify(ticketService).getAllTickets(filter.capture(), any());
-        assertTrue(filter.getValue().status() == null || filter.getValue().status().isEmpty());
-        assertNull(filter.getValue().priority());
-        assertNull(filter.getValue().labelId());
-        assertNull(filter.getValue().assigneeId());
-        assertEquals("  ", filter.getValue().search());
+        assertEquals(new TicketFilterRequest(null, null, null, null, "  "), filter.getValue());
     }
 
     @Test
@@ -157,18 +154,9 @@ class TicketListFiltersWebTest {
                     .andExpect(status().isOk());
         }
 
-        ArgumentCaptor<TicketFilterRequest> mine = ArgumentCaptor.forClass(TicketFilterRequest.class);
-        ArgumentCaptor<TicketFilterRequest> assigned = ArgumentCaptor.forClass(TicketFilterRequest.class);
-        verify(ticketService).getTicketsByUser(mine.capture(), any());
-        verify(ticketService).getTicketsByAdmin(assigned.capture(), any());
-        for (TicketFilterRequest f : List.of(mine.getValue(), assigned.getValue())) {
-            assertTrue(f.status() == null || f.status().isEmpty());
-            assertNull(f.priority());
-            assertNull(f.labelId());
-            assertNull(f.assigneeId());
-            assertNull(f.search());
-            assertNull(f.unassigned());
-        }
+        TicketFilterRequest none = new TicketFilterRequest(null, null, null, null, null);
+        verify(ticketService).getTicketsByUser(eq(none), any());
+        verify(ticketService).getTicketsByAdmin(eq(none), any());
     }
 
     @ParameterizedTest
@@ -188,73 +176,6 @@ class TicketListFiltersWebTest {
         mockMvc.perform(get("/api/tickets").param(kv[0], kv[1])).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
         verify(ticketService, never()).getAllTickets(any(), any());
-    }
-
-    private void stubAllLists() {
-        when(ticketService.getAllTickets(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
-        when(ticketService.getTicketsByUser(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
-        when(ticketService.getTicketsByAdmin(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
-    }
-
-    private TicketFilterRequest sentFilter(String url) {
-        ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
-        if (url.endsWith("/my-tickets")) {
-            verify(ticketService).getTicketsByUser(filter.capture(), any());
-        } else if (url.endsWith("/assigned")) {
-            verify(ticketService).getTicketsByAdmin(filter.capture(), any());
-        } else {
-            verify(ticketService).getAllTickets(filter.capture(), any());
-        }
-        return filter.getValue();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    @WithMockUser(roles = "ADMIN")
-    void should_pass_every_status_to_service_when_status_has_several_values(String url) throws Exception {
-        stubAllLists();
-
-        mockMvc.perform(get(url).param("status", "OPEN,CLOSED")).andExpect(status().isOk());
-
-        assertEquals(List.of(TicketStatus.OPEN, TicketStatus.CLOSED), List.copyOf(sentFilter(url).status()));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    @WithMockUser(roles = "ADMIN")
-    void should_return_400_when_one_status_of_the_list_is_unknown(String url) throws Exception {
-        mockMvc.perform(get(url).param("status", "OPEN,FOO")).andExpect(status().isBadRequest());
-        verifyNoInteractions(ticketService);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
-    @WithMockUser(roles = "ADMIN")
-    void should_pass_unassigned_true_to_service_when_it_is_sent(String url) throws Exception {
-        stubAllLists();
-
-        mockMvc.perform(get(url).param("unassigned", "true")).andExpect(status().isOk());
-
-        assertEquals(Boolean.TRUE, sentFilter(url).unassigned());
-    }
-
-    @Test
-    @WithMockUser(roles = "ADMIN")
-    void should_not_apply_unassigned_when_it_is_false_or_missing() throws Exception {
-        stubAllLists();
-
-        mockMvc.perform(get("/api/tickets").param("unassigned", "false")).andExpect(status().isOk());
-        mockMvc.perform(get("/api/tickets/assigned")).andExpect(status().isOk());
-
-        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets").unassigned());
-        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets/assigned").unassigned());
-    }
-
-    @Test
-    @WithMockUser(roles = "ADMIN")
-    void should_return_400_when_unassigned_is_not_a_boolean() throws Exception {
-        mockMvc.perform(get("/api/tickets").param("unassigned", "maybe")).andExpect(status().isBadRequest());
-        verifyNoInteractions(ticketService);
     }
 
     @Test

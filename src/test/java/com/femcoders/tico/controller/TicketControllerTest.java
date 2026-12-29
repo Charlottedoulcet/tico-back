@@ -14,6 +14,9 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -295,5 +298,83 @@ class TicketControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdById").value(5))
                 .andExpect(jsonPath("$.labels[0].id").value(9));
+    }
+
+    private MockMvc listMockMvc() {
+        return MockMvcBuilders.standaloneSetup(ticketController)
+                .setControllerAdvice(new GlobalExceptionHandler(new ExceptionResponseBuilder()))
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+    }
+
+    private TicketFilterRequest sentFilter(String url) {
+        ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
+        if (url.endsWith("/my-tickets")) {
+            verify(ticketService).getTicketsByUser(filter.capture(), any());
+        } else if (url.endsWith("/assigned")) {
+            verify(ticketService).getTicketsByAdmin(filter.capture(), any());
+        } else {
+            verify(ticketService).getAllTickets(filter.capture(), any());
+        }
+        return filter.getValue();
+    }
+
+    private void stubList(String url) {
+        Page<TicketResponse> empty = new PageImpl<TicketResponse>(List.of(), PageRequest.of(0, 20), 0);
+        if (url.endsWith("/my-tickets")) {
+            when(ticketService.getTicketsByUser(any(), any())).thenReturn(empty);
+        } else if (url.endsWith("/assigned")) {
+            when(ticketService.getTicketsByAdmin(any(), any())).thenReturn(empty);
+        } else {
+            when(ticketService.getAllTickets(any(), any())).thenReturn(empty);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+    void should_pass_every_status_to_service_when_status_has_several_values(String url) throws Exception {
+        stubList(url);
+
+        listMockMvc().perform(get(url).param("status", "OPEN,CLOSED")).andExpect(status().isOk());
+
+        assertEquals(List.of(TicketStatus.OPEN, TicketStatus.CLOSED), sentFilter(url).status());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+    void should_return_400_when_one_status_of_the_list_is_unknown(String url) throws Exception {
+        listMockMvc().perform(get(url).param("status", "OPEN,FOO")).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(ticketService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/tickets", "/api/tickets/my-tickets", "/api/tickets/assigned" })
+    void should_pass_unassigned_true_to_service_when_it_is_sent(String url) throws Exception {
+        stubList(url);
+
+        listMockMvc().perform(get(url).param("unassigned", "true")).andExpect(status().isOk());
+
+        assertEquals(Boolean.TRUE, sentFilter(url).unassigned());
+    }
+
+    @Test
+    void should_not_apply_unassigned_when_it_is_false_or_missing() throws Exception {
+        stubList("/api/tickets");
+        stubList("/api/tickets/assigned");
+        MockMvc mockMvc = listMockMvc();
+
+        mockMvc.perform(get("/api/tickets").param("unassigned", "false")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/tickets/assigned")).andExpect(status().isOk());
+
+        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets").unassigned());
+        assertNotEquals(Boolean.TRUE, sentFilter("/api/tickets/assigned").unassigned());
+    }
+
+    @Test
+    void should_return_400_when_unassigned_is_not_a_boolean() throws Exception {
+        listMockMvc().perform(get("/api/tickets").param("unassigned", "maybe")).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(ticketService);
     }
 }

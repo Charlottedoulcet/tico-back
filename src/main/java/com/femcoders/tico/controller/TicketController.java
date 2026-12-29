@@ -68,7 +68,11 @@ public class TicketController {
 
     // A blank element of the status list is bound as null; it counts as missing.
     private static List<TicketStatus> withoutBlanks(List<TicketStatus> statuses) {
-        return statuses == null ? null : statuses.stream().filter(Objects::nonNull).toList();
+        if (statuses == null) {
+            return null;
+        }
+        List<TicketStatus> present = statuses.stream().filter(Objects::nonNull).toList();
+        return present.isEmpty() ? null : present;
     }
 
     @PostMapping
