@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import java.time.LocalDateTime;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,12 +22,10 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
-import com.femcoders.tico.utils.EmailMaskingUtils;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -35,7 +34,7 @@ public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
     private final ActivationTokenRepository tokenRepository;
-    private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
     private final PasswordEncoder passwordEncoder;
     private final RateLimiterService rateLimiterService;
     private final EntityManager entityManager;
@@ -77,13 +76,8 @@ public class AuthServiceImpl implements AuthService {
 
         String code = activationService.generateCodeAndSaveToken(user, TokenType.RESET);
 
-        try {
-            emailService.sendResetEmail(user.getEmail(), user.getName(), code);
-        } catch (RuntimeException e) {
-            log.error("Failed to send password reset email to user {}: {}", user.getId(),
-                    EmailMaskingUtils.describeCause(e, user.getEmail()));
-            throw e;
-        }
+        // Sent after commit and off this thread (see EmailService), so a mail failure cannot undo the token.
+        eventPublisher.publishEvent(new PasswordResetEmailEvent(user.getId(), user.getEmail(), user.getName(), code));
     }
 
     @Override

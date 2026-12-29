@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -38,6 +39,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.service.event.ActivationEmailEvent;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
 import com.femcoders.tico.service.event.TicketCreatedEvent;
 import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.utils.EmailTemplateBuilder;
@@ -564,6 +567,97 @@ class EmailServiceTest {
             assertThat(warns).hasSize(1);
             assertThat(render(warns.get(0))).contains("UNKNOWN_TYPE", "7");
             assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+    }
+
+    @Nested
+    class OnActivationAndResetEmail {
+
+        private ListAppender<ILoggingEvent> appender;
+        private Logger logger;
+
+        @BeforeEach
+        void attachAppender() {
+            logger = (Logger) LoggerFactory.getLogger(EmailService.class);
+            logger.setLevel(Level.ALL);
+            appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logger.detachAppender(appender);
+        }
+
+        private void stubForSend() {
+            when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+            when(tmpl.wrap(anyString())).thenAnswer(inv -> inv.getArgument(0));
+            // Strict stub: the template must get the code of the event, not any other string.
+            when(tmpl.code("ABC234")).thenReturn("<p>CODE</p>");
+            lenient().when(tmpl.activationLink(anyString())).thenReturn("http://localhost/activation");
+            lenient().when(tmpl.resetLink(anyString())).thenReturn("http://localhost/reset");
+            lenient().when(tmpl.button(anyString(), anyString(), org.mockito.ArgumentMatchers.anyInt()))
+                    .thenReturn("<a>b</a>");
+        }
+
+        private List<String> allLogs() {
+            return appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+        }
+
+        @Test
+        void should_send_activation_email_to_the_recipient_when_activation_event_arrives() throws Exception {
+            stubForSend();
+
+            emailService.onActivationEmail(new ActivationEmailEvent(7L, "user@test.com", "Ana", "ABC234"));
+
+            verify(tmpl).code("ABC234");
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+            assertThat(captor.getValue().getSubject()).isEqualTo("[TICO] Activa tu cuenta");
+            assertThat(captor.getValue().getAllRecipients()[0].toString()).isEqualTo("user@test.com");
+        }
+
+        @Test
+        void should_send_reset_email_to_the_recipient_when_reset_event_arrives() throws Exception {
+            stubForSend();
+
+            emailService.onPasswordResetEmail(new PasswordResetEmailEvent(7L, "user@test.com", "Ana", "ABC234"));
+
+            verify(tmpl).code("ABC234");
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+            assertThat(captor.getValue().getSubject()).isEqualTo("[TICO] Restablece tu contraseña");
+            assertThat(captor.getValue().getAllRecipients()[0].toString()).isEqualTo("user@test.com");
+        }
+
+        @Test
+        void should_log_once_with_user_id_and_not_throw_when_activation_email_fails() {
+            when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException("no session for user@test.com"));
+
+            assertThatNoException().isThrownBy(() -> emailService
+                    .onActivationEmail(new ActivationEmailEvent(7L, "user@test.com", "Ana", "ABC234")));
+
+            List<ILoggingEvent> errors = appender.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
+            assertThat(errors).hasSize(1);
+            assertThat(allLogs()).anyMatch(l -> l.contains("7") && l.contains("IllegalStateException"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com") || l.contains("ABC234"));
+        }
+
+        @Test
+        void should_log_once_with_user_id_and_not_throw_when_reset_email_fails() {
+            when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException("no session for user@test.com"));
+
+            assertThatNoException().isThrownBy(() -> emailService
+                    .onPasswordResetEmail(new PasswordResetEmailEvent(7L, "user@test.com", "Ana", "ABC234")));
+
+            List<ILoggingEvent> errors = appender.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
+            assertThat(errors).hasSize(1);
+            assertThat(allLogs()).anyMatch(l -> l.contains("7") && l.contains("IllegalStateException"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com") || l.contains("ABC234"));
         }
     }
 }

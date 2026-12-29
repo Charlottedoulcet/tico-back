@@ -187,6 +187,8 @@ src/main/java/com/femcoders/tico/
     ├── UserService.java + UserServiceImpl.java
     └── event/
         ├── TicketCreatedEvent.java
+        ├── ActivationEmailEvent.java
+        ├── PasswordResetEmailEvent.java
         └── TicketEmailEvent.java
 ```
 
@@ -217,6 +219,7 @@ src/test/java/com/femcoders/tico/
 ├── integration/                           → Tests de integración (contexto completo Spring Boot + H2; PostgresMigrationIT usa PostgreSQL)
 │   ├── ActivationFlowIT.java              → Activación de cuenta y reseteo de contraseña
 │   ├── AdminInitializerIT.java            → Creación del primer administrador al arrancar
+│   ├── EmailFailureLoggingIT.java         → Fallo o bloqueo del correo en reenvío y reseteo: respuesta 200, token guardado, error en el log sin el email
 │   ├── LabelCreationFlowIT.java           → Creación de etiquetas con control de acceso por rol
 │   ├── LoginFlowIT.java                   → Login y emisión de JWT
 │   ├── PostgresMigrationIT.java           → Scripts Flyway sobre PostgreSQL real (Testcontainers, requiere Docker)
@@ -359,11 +362,12 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo/desactivado o email inexistente devuelven 401 con el mismo mensaje, sin el email; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
-| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde; el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
+| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde (los eventos de email se leen con `@RecordApplicationEvents`, porque el envío ocurre tras el commit); el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
+| `EmailFailureLoggingIT`    | Sin `@Transactional` (el email sale tras el commit): si el servidor de correo falla, reenvío y reseteo devuelven 200, guardan el token (el reseteo invalida los anteriores) y el error se registra una vez con el id de usuario y sin el email; si el servidor se bloquea, la respuesta no espera; si la transacción hace rollback no se envía nada |
 | `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 | `PostgresV6MigrationIT`    | Con Docker, actualiza una base de datos en V5 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
 | `PostgresV8MigrationIT`    | Con Docker, con dos emails que solo difieren en mayúsculas, `V8` falla nombrándolos y conserva las dos filas |
@@ -376,7 +380,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 - **Códigos**: un código incorrecto o caducado suma 1 a `failed_attempts`; desde 5 el código se rechaza con 429 y hay que pedir uno nuevo. El token se bloquea y se recarga con una fila bloqueada (`PESSIMISTIC_WRITE`) para que los intentos simultáneos no se pisen; un token que ya se ha usado deja de existir como código pendiente (404). Cualquiera que conozca el email puede agotar los intentos del código actual; la recuperación es pedir un código nuevo (sujeto al límite de 3 emails).
 - **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; el reenvío de activación tiene su propia cuota igual. Son la única fuente de 429 en esos endpoints y no dependen de la cuenta; son independientes de la cuota de emails.
 - **Contadores de emails**: crear el contador de un email nuevo consume un cupo de 20 contadores nuevos cada 15 minutos por IP; si se agota, la petición recibe 429. Una tarea programada elimina cada 15 minutos los contadores caducados. Atacar desde muchas IPs a la vez puede hacer crecer la memoria (aceptado: una sola instancia).
-- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Solo consume el límite un email que realmente se va a enviar (así no se puede bloquear el reenvío de activación de otra persona); si se agota, no se envía nada y la respuesta sigue siendo 200.
+- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Solo consume el límite un email que realmente se va a enviar (así no se puede bloquear el reenvío de activación de otra persona); si se agota, no se envía nada y la respuesta sigue siendo 200. En el reenvío de activación y el reseteo, el email se envía después de guardar los cambios (tras el commit) y en otro hilo: un servidor de correo lento no retrasa la respuesta y, si el envío falla, solo se registra en el log (con el id de usuario, sin el email) y la respuesta sigue siendo 200 con el token guardado. No hay reintentos.
 - El estado se guarda en memoria: se reinicia con la aplicación y es por instancia.
 
 ---
@@ -522,7 +526,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
 | POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
-| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta |
+| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta; si el envío del email falla solo se registra en el log y la respuesta sigue siendo 200 |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
@@ -530,7 +534,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | Método | Endpoint                   | Descripción                                  |
 | ------ | -------------------------- | -------------------------------------------- |
 | POST   | `/api/activation/activate` | Activar cuenta con código recibido por email |
-| POST   | `/api/activation/resend`   | Reenviar código de activación; responde 200 vacío exista o no la cuenta |
+| POST   | `/api/activation/resend`   | Reenviar código de activación; responde 200 vacío exista o no la cuenta; si el envío del email falla solo se registra en el log y la respuesta sigue siendo 200 |
 
 ### 🎫 Tickets — `/api/tickets` (Autenticado)
 

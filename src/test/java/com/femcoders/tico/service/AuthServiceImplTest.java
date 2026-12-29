@@ -19,10 +19,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.doThrow;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import org.springframework.context.ApplicationEventPublisher;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -47,6 +51,7 @@ class AuthServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private ActivationTokenRepository tokenRepository;
     @Mock private EmailService emailService;
+    @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private ActivationService activationService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private RateLimiterService rateLimiterService;
@@ -117,7 +122,9 @@ class AuthServiceImplTest {
 
         authService.requestReset("ana@test.com");
 
-        verify(emailService).sendResetEmail("ana@test.com", "Ana García", "ABC234");
+        verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "ABC234"));
+        // The mail service is not called inside the transaction.
+        verifyNoInteractions(emailService);
     }
 
     @Test
@@ -127,7 +134,7 @@ class AuthServiceImplTest {
 
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(activationService, never()).generateCodeAndSaveToken(any(), any());
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -137,7 +144,7 @@ class AuthServiceImplTest {
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("noexiste@test.com"));
         verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
         verify(tokenRepository, never()).save(any());
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -148,7 +155,7 @@ class AuthServiceImplTest {
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
         verify(tokenRepository, never()).save(any());
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -159,7 +166,7 @@ class AuthServiceImplTest {
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
         verify(tokenRepository, never()).save(any());
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -341,7 +348,7 @@ class AuthServiceImplTest {
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("Ana@Test.com"));
 
         verify(rateLimiterService).tryConsume("ana@test.com");
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -352,10 +359,10 @@ class AuthServiceImplTest {
 
         authService.requestReset("ana@test.com");
 
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(tokenRepository, activationService, emailService);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(tokenRepository, activationService, eventPublisher);
         order.verify(tokenRepository).invalidatePendingTokens(1L, TokenType.RESET);
         order.verify(activationService).generateCodeAndSaveToken(mockUser, TokenType.RESET);
-        order.verify(emailService).sendResetEmail("ana@test.com", "Ana García", "ABC234");
+        order.verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "ABC234"));
         verify(tokenRepository, never()).save(any());
     }
 
@@ -379,7 +386,7 @@ class AuthServiceImplTest {
 
         verify(userRepository, never()).findByEmailIgnoreCase(any());
         verify(rateLimiterService, never()).tryConsume("ghost@test.com");
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -402,7 +409,7 @@ class AuthServiceImplTest {
 
         authService.requestReset("ana@test.com");
 
-        verify(emailService).sendResetEmail("ana@test.com", "Ana García", "XYZ234");
+        verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "XYZ234"));
         when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(fresh));
 
@@ -414,34 +421,16 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_reset_email_fails() {
-        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
-                .getLogger(AuthServiceImpl.class);
-        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            mockUser.setId(31L);
-            when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-            when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
-            when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("ABC234");
-            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@test.com");
-            org.mockito.Mockito.doThrow(failure).when(emailService).sendResetEmail(anyString(), anyString(),
-                    anyString());
+    void should_publish_event_and_not_throw_when_mail_service_would_fail() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("ABC234");
+        lenient().doThrow(new IllegalStateException("SMTP down")).when(emailService)
+                .sendResetEmail(anyString(), anyString(), anyString());
 
-            IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                    () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
 
-            assertEquals(failure, thrown);
-            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
-                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
-                            + e.getThrowableProxy().getMessage()))
-                    .toList();
-            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
-                    && l.contains("SMTP caído")));
-            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@test.com")));
-        } finally {
-            logger.detachAppender(appender);
-        }
+        verify(eventPublisher).publishEvent(any(PasswordResetEmailEvent.class));
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 }
