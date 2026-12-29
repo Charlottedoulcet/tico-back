@@ -311,11 +311,15 @@ ADMIN_PASSWORD=una_contraseña_segura
 ./mvnw spring-boot:run
 ```
 
-Las tablas se crean automáticamente al iniciar: Flyway aplica la migración inicial
-(`src/main/resources/db/migration/V1__init_schema.sql`) y Hibernate solo valida que las
-entidades coincidan con el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de
-esquema futuros, añade una nueva migración `V2__...sql` en esa carpeta en vez de dejar que
-Hibernate lo haga automáticamente.
+Las tablas se crean automáticamente al iniciar: Flyway aplica las migraciones de
+`src/main/resources/db/migration/` y Hibernate solo valida que las entidades coincidan con
+el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de esquema futuros, añade una
+nueva migración con el siguiente número (`V6__...sql`) en vez de dejar que Hibernate lo haga
+automáticamente.
+
+`V5` añade reglas de integridad. Si los datos existentes ya rompen una, el arranque falla con
+un mensaje `V5 stopped: ...` que indica las filas afectadas: no se borra nada, hay que
+corregirlas a mano y volver a arrancar.
 La API estará disponible en `http://localhost:8080`.
 La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 
@@ -325,13 +329,13 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 ./mvnw test
 ```
 
-`PostgresMigrationIT` necesita **Docker en ejecución**: levanta un PostgreSQL real con Testcontainers. Sin Docker, ese test falla. Para saltarlo (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
+`PostgresMigrationIT` y `PostgresV5MigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
 
 ---
 
 ## 🧪 Tests
 
-El proyecto cuenta con **41 clases de test** organizadas en cinco niveles:
+El proyecto cuenta con **42 clases de test** organizadas en cinco niveles:
 
 | Nivel            | Herramientas                               | Qué prueban                                                    |
 | ---------------- | ------------------------------------------ | -------------------------------------------------------------- |
@@ -344,7 +348,7 @@ El proyecto cuenta con **41 clases de test** organizadas en cinco niveles:
 
 ### Tests de integración
 
-Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, que usa PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
+Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT` y `PostgresV5MigrationIT`, que usan PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -356,6 +360,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
 | `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated` y `users.session_version` existen (NOT NULL, con valor por defecto) y que el contexto arranca con `ddl-auto=validate` |
+| `PostgresV5MigrationIT`    | Con Docker, actualiza una base de datos en V4 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
 
 ### Límite de intentos (rate limit)
 
