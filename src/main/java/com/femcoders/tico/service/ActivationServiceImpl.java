@@ -27,7 +27,6 @@ public class ActivationServiceImpl implements ActivationService {
 
   private static final int MAX_FAILED_ATTEMPTS = 5;
   private static final String RESEND_KEY_PREFIX = "resend-request|";
-  private static final String DECOY_KEY_PREFIX = "resend-decoy|";
   private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   private final ActivationTokenRepository tokenRepository;
@@ -85,8 +84,6 @@ public class ActivationServiceImpl implements ActivationService {
     // Same empty answer for unknown, deactivated and already active accounts: nothing is sent.
     User user = userRepository.findByEmail(email).orElse(null);
     if (user == null || Boolean.TRUE.equals(user.getDeactivated()) || Boolean.TRUE.equals(user.getIsActive())) {
-      // Touch a decoy counter, so the per-address counter slots used do not depend on the account.
-      rateLimiterService.tryConsume(DECOY_KEY_PREFIX + email.toLowerCase());
       return;
     }
 

@@ -355,6 +355,52 @@ class ActivationFlowIT {
                 freshEmailsAllowedFromOneAddress("172.16.0.4", "rst-ghost", false, "/api/auth/password/request"));
     }
 
+    private int postFromAddress(String address, String path, String email) throws Exception {
+        return mockMvc.perform(post(path)
+                        .with(csrf())
+                        .with(request -> {
+                            request.setRemoteAddr(address);
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private int freshEmailsAllowedAfter(String address, String path, String probedEmail, String prefix) throws Exception {
+        for (int i = 0; i < 19; i++) {
+            assertEquals(200, postFromAddress(address, path, prefix + "fill" + i + "@test.com"));
+        }
+        assertEquals(200, postFromAddress(address, path, probedEmail));
+        int allowed = 0;
+        while (allowed < 40 && postFromAddress(address, path, prefix + "after" + allowed + "@test.com") != 429) {
+            allowed++;
+        }
+        return allowed;
+    }
+
+    @Test
+    void resendAndReset_fromOneAddress_sameAddressAllowanceWhenTheSharedCounterOrAnotherCaseAlreadyExists()
+            throws Exception {
+        // Resend: an account that got reset emails (shared counter exists) and then became inactive.
+        User wasActive = saveUser("was-active@test.com", true);
+        requestResetEmptyOk("Was-Active@Test.com");
+        wasActive.setIsActive(false);
+        userRepository.save(wasActive);
+        assertEquals(
+                freshEmailsAllowedAfter("172.16.1.1", "/api/activation/resend", "was-active@test.com", "ra"),
+                freshEmailsAllowedAfter("172.16.1.2", "/api/activation/resend", "never-was@test.com", "rb"));
+
+        // Reset request: an account that got activation emails and then became active.
+        User wasInactive = saveUser("was-inactive@test.com", false);
+        resendEmptyOk("Was-Inactive@Test.com");
+        wasInactive.setIsActive(true);
+        userRepository.save(wasInactive);
+        assertEquals(
+                freshEmailsAllowedAfter("172.16.1.3", "/api/auth/password/request", "was-inactive@test.com", "qa"),
+                freshEmailsAllowedAfter("172.16.1.4", "/api/auth/password/request", "never-was2@test.com", "qb"));
+    }
+
     @Test
     void resendCode_whenSharedEmailAllowanceIsUsedUp_returns200AndSendsNothing() throws Exception {
         User user = saveUser("busy@test.com", true);

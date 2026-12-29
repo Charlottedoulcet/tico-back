@@ -350,6 +350,29 @@ class RateLimiterServiceTest {
     }
 
     @Test
+    void tryConsume_ShouldChargeOneAddressSlotPerEmail_WhateverKeysAlreadyExist() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        service.tryConsume("reset-request|ana@test.com"); // no address yet: creates no slot
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("1.1.1.1");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            for (int i = 0; i < 19; i++) {
+                assertTrue(service.tryConsume("user" + i + "@test.com"));
+            }
+            // Three keys of the same email, one of them already existing, use one slot together.
+            assertTrue(service.tryConsume("reset-request|ana@test.com"));
+            assertTrue(service.tryConsume("resend-request|ana@test.com"));
+            assertTrue(service.tryConsume("ana@test.com"));
+
+            assertFalse(service.tryConsume("another@test.com"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
     void removeExpired_ShouldDropOnlyExpiredCounters() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);
