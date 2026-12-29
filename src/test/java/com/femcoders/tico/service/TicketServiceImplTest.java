@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 import java.util.HashSet;
@@ -12,6 +13,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +28,7 @@ import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.exception.BadRequestException;
 import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
@@ -90,13 +94,42 @@ class TicketServiceImplTest {
                 Set.of(), null, null, null, null, null, 0L);
     }
 
+    private Label label(Long id, Boolean active) {
+        Label l = new Label();
+        l.setId(id);
+        l.setName("Label " + id);
+        l.setIsActive(active);
+        return l;
+    }
+
+    private void lenientCreateStubs(TicketCreateRequest request) {
+        lenient().when(authService.getAuthenticatedUser()).thenReturn(employee);
+        lenient().when(ticketMapper.toEntity(request)).thenReturn(ticket);
+    }
+
+    private void assertCreateRefusedWithNothingSaved(TicketCreateRequest request, String... idsInMessage) {
+        lenientCreateStubs(request);
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> ticketService.createTicket(request));
+
+        for (String id : idsInMessage) {
+            assertTrue(ex.getMessage().contains(id));
+        }
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+        verifyNoInteractions(notificationService);
+    }
+
     @Test
     void whenCreateTicket_thenReturnsTicketResponse() {
+        Label active = label(1L, true);
         TicketCreateRequest request = new TicketCreateRequest(
-                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of());
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L));
 
         when(authService.getAuthenticatedUser()).thenReturn(employee);
         when(ticketMapper.toEntity(request)).thenReturn(ticket);
+        when(labelRepository.findAllById(List.of(1L))).thenReturn(List.of(active));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
@@ -104,7 +137,79 @@ class TicketServiceImplTest {
 
         assertNotNull(result);
         assertEquals("Titulo test", result.title());
+        assertEquals(Set.of(active), ticket.getLabels());
         verify(ticketRepository, times(1)).save(ticket);
+    }
+
+    @Test
+    void should_accept_and_attach_label_once_when_ids_are_duplicated() {
+        Label active = label(1L, true);
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L, 1L));
+
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+        when(ticketMapper.toEntity(request)).thenReturn(ticket);
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(active));
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        assertNotNull(ticketService.createTicket(request));
+
+        assertEquals(1, ticket.getLabels().size());
+        assertTrue(ticket.getLabels().contains(active));
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_id_does_not_exist() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(99L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of());
+
+        assertCreateRefusedWithNothingSaved(request, "99");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_is_inactive() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(5L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(label(5L, false)));
+
+        assertCreateRefusedWithNothingSaved(request, "5");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_active_flag_is_null() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(6L));
+        lenient().when(labelRepository.findAllById(any())).thenReturn(List.of(label(6L, null)));
+
+        assertCreateRefusedWithNothingSaved(request, "6");
+    }
+
+    @Test
+    void should_refuse_whole_request_when_valid_and_invalid_labels_are_mixed() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of(1L, 2L, 99L));
+        lenient().when(labelRepository.findAllById(any()))
+                .thenReturn(List.of(label(1L, true), label(2L, false)));
+
+        assertCreateRefusedWithNothingSaved(request, "2", "99");
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_ids_are_null() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, null);
+
+        assertCreateRefusedWithNothingSaved(request);
+    }
+
+    @Test
+    void should_throw_bad_request_when_label_ids_are_empty() {
+        TicketCreateRequest request = new TicketCreateRequest(
+                "Titulo test", "Descripcion test larga", TicketPriority.MEDIUM, List.of());
+
+        assertCreateRefusedWithNothingSaved(request);
     }
 
     @Test
@@ -175,16 +280,102 @@ class TicketServiceImplTest {
     }
 
     @Test
-    void whenCloseTicket_alreadyClosed_thenReturnsWithoutSaving() {
+    void whenCloseTicket_alreadyClosed_thenThrowsConflictAndDoesNothing() {
         ticket.setAssignedTo(admin);
         ticket.setStatus(TicketStatus.CLOSED);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
         when(authService.getAuthenticatedUser()).thenReturn(admin);
-        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.closeTicket(1L, null, null);
+        assertThrows(ConflictException.class, () -> ticketService.closeTicket(1L, "otra vez", null));
 
         verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenCloseTicket_notClosed_thenSendsClosedEmailAndNotification() {
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.closeTicket(1L, "Resuelto", null);
+
+        verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
+                "Employee Test", ticket.getEmailSubject(), null));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L),
+                startsWith("Tu ticket ha sido cerrado"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(TicketStatus.class)
+    void whenChangeStatus_onClosedTicket_thenThrowsConflictAndDoesNothing(TicketStatus requested) {
+        ticket.setAssignedTo(admin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(ConflictException.class, () -> ticketService.changeStatus(1L, requested, null));
+
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenChangePriority_onClosedTicket_thenThrowsConflictAndDoesNothing() {
+        ticket.setAssignedTo(admin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(ConflictException.class,
+                () -> ticketService.changePriority(1L, TicketPriority.HIGH, null));
+
+        assertEquals(TicketPriority.MEDIUM, ticket.getPriority());
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenChangeStatus_onClosedTicketWithOtherAdmin_thenStillBadRequest() {
+        User otherAdmin = new User();
+        otherAdmin.setId(99L);
+        ticket.setAssignedTo(otherAdmin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(BadRequestException.class,
+                () -> ticketService.changeStatus(1L, TicketStatus.OPEN, null));
+    }
+
+    @Test
+    void whenReopenedAfterClose_thenChangesWorkAgainAndCloseSetsNewClosedAt() {
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.closeTicket(1L, "Resuelto", null);
+        assertNotNull(ticket.getClosedAt());
+        ticketService.reopenTicket(1L, null);
+        assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
+        assertNull(ticket.getClosedAt());
+
+        ticketService.changeStatus(1L, TicketStatus.OPEN, null);
+        ticketService.changePriority(1L, TicketPriority.HIGH, null);
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertEquals(TicketPriority.HIGH, ticket.getPriority());
+
+        ticketService.closeTicket(1L, "Resuelto de nuevo", null);
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertNotNull(ticket.getClosedAt());
     }
 
     @Test
@@ -288,6 +479,19 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void should_return_ticket_when_user_with_admin_and_employee_roles_reads_ticket_of_another_user() {
+        User dualRole = new User();
+        dualRole.setId(96L);
+        dualRole.setRoles(Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(dualRole);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        assertEquals(ticketResponse, ticketService.getTicketById(1L));
+    }
+
+    @Test
     void whenAssignLabel_thenLabelIsAssigned() {
         Label label = new Label();
         label.setId(1L);
@@ -369,6 +573,9 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketPriority.HIGH, ticket.getPriority());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof TicketEmailEvent t
+                && t.type().equals("PRIORITY_CHANGED")));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L), startsWith("Prioridad actualizada a"));
     }
 
     @Test
@@ -405,6 +612,9 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof TicketEmailEvent t
+                && t.type().equals("STATUS_CHANGED")));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L), startsWith("Estado actualizado a"));
     }
 
     @Test
@@ -420,6 +630,10 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
+                "Employee Test", ticket.getEmailSubject(), null));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L),
+                startsWith("Tu ticket ha sido cerrado"));
     }
 
     @Test

@@ -15,7 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect")
 @ActiveProfiles("test")
 class UserRepositoryTest {
 
@@ -102,5 +102,25 @@ class UserRepositoryTest {
         long count = userRepository.countByRolesContaining(UserRole.ADMIN);
 
         assertEquals(1L, count);
+    }
+
+    @Test
+    void countActiveAdmins_countsOnlyNonDeactivatedAdmins() {
+        saveAdmin("neverActivated@test.com", false, false);
+        saveAdmin("deactivated@test.com", true, true);
+
+        // setUp adds one active admin and one employee
+        assertEquals(2L, userRepository.countActiveAdmins(UserRole.ADMIN));
+    }
+
+    @Test
+    void lockActiveAdmins_returnsOnlyActiveAdminsOrderedById() {
+        User second = saveAdmin("second@test.com", true, false);
+        saveAdmin("deactivated@test.com", true, true);
+
+        List<User> locked = userRepository.lockActiveAdmins(UserRole.ADMIN);
+
+        assertEquals(List.of(adminUser.getId(), second.getId()),
+                locked.stream().map(User::getId).toList());
     }
 }

@@ -8,11 +8,13 @@ import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
@@ -85,7 +87,7 @@ class TicketLifecycleFlowIT {
                 "El correo corporativo no funciona",
                 "Desde esta mañana no puedo acceder al correo de empresa.",
                 TicketPriority.HIGH,
-                List.of());
+                List.of(saveActiveLabel().getId()));
 
         MvcResult createResult = mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + employeeToken)
@@ -134,12 +136,26 @@ class TicketLifecycleFlowIT {
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         assertNotNull(ticket.getClosedAt());
         assertEquals("Problema resuelto: cuenta restablecida.", ticket.getClosingMessage());
+        java.time.LocalDateTime closedAt = ticket.getClosedAt();
+
+        mockMvc.perform(patch("/api/tickets/{id}/close", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CloseTicketRequest("Segundo cierre", null))))
+                .andExpect(status().isConflict());
+
+        ticketRepository.flush();
+        ticket = ticketRepository.findById(ticketId).orElseThrow();
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertEquals(closedAt, ticket.getClosedAt());
+        assertEquals("Problema resuelto: cuenta restablecida.", ticket.getClosingMessage());
 
       
         mockMvc.perform(patch("/api/tickets/{id}/reopen", ticketId)
                 .header("Authorization", "Bearer " + employeeToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.closedAt").doesNotExist());
 
         ticketRepository.flush();
         ticket = ticketRepository.findById(ticketId).orElseThrow();
@@ -295,7 +311,8 @@ class TicketLifecycleFlowIT {
     @Test
     void should_return_version_in_the_response_of_a_newly_created_ticket() throws Exception {
         TicketCreateRequest createDto = new TicketCreateRequest(
-                "Ticket con version", "Descripcion suficientemente larga.", TicketPriority.LOW, List.of());
+                "Ticket con version", "Descripcion suficientemente larga.", TicketPriority.LOW,
+                List.of(saveActiveLabel().getId()));
 
         MvcResult result = mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + employeeToken)
@@ -430,5 +447,13 @@ class TicketLifecycleFlowIT {
         user.setIsActive(true);
         user.getRoles().add(role);
         return userRepository.save(user);
+    }
+
+    private Label saveActiveLabel() {
+        Label label = new Label();
+        label.setName("Soporte");
+        label.setColor("#112233");
+        label.setIsActive(true);
+        return labelRepository.save(label);
     }
 }
