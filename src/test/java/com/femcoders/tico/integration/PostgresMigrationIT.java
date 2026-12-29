@@ -1,0 +1,128 @@
+package com.femcoders.tico.integration;
+
+import com.femcoders.tico.entity.User;
+import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.service.EmailService;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationState;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Applies every script in db/migration to an empty PostgreSQL (Docker required) and starts
+ * the application with Hibernate ddl-auto=validate, so the scripts must match the entities.
+ * Image tag: postgres:16-alpine (assumed production major version).
+ */
+@Testcontainers
+@SpringBootTest(properties = {
+        "spring.flyway.enabled=true",
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect",
+        "spring.datasource.driver-class-name=org.postgresql.Driver"
+})
+@ActiveProfiles("test")
+class PostgresMigrationIT {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @DynamicPropertySource
+    static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @MockitoBean
+    private EmailService emailService;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @BeforeAll
+    static void migrateEmptyDatabase() throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "select count(*) from information_schema.tables where table_schema = 'public'")) {
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1), "database must be empty before Flyway runs");
+        }
+
+        flyway().migrate();
+    }
+
+    @Test
+    void should_apply_every_script_successfully_on_postgres() throws IOException {
+        int scripts = new PathMatchingResourcePatternResolver()
+                .getResources("classpath:db/migration/V*.sql").length;
+
+        MigrationInfo[] applied = flyway().info().applied();
+
+        assertTrue(scripts >= 4);
+        assertEquals(scripts, applied.length);
+        for (MigrationInfo info : applied) {
+            assertEquals(MigrationState.SUCCESS, info.getState(), info.getScript());
+        }
+    }
+
+    @Test
+    void should_have_deactivated_and_session_version_columns_not_null_with_defaults() throws SQLException {
+        assertColumn("deactivated", "boolean", "false");
+        assertColumn("session_version", "integer", "0");
+    }
+
+    @Test
+    void should_start_with_validate_and_save_and_read_back_a_user() {
+        User user = new User();
+        user.setName("Pg User");
+        user.setEmail("pg@tico.com");
+        user.setPasswordHash("hash");
+        userRepository.saveAndFlush(user);
+
+        User found = userRepository.findByEmail("pg@tico.com").orElseThrow();
+        assertEquals("Pg User", found.getName());
+    }
+
+    private static Flyway flyway() {
+        return Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration")
+                .load();
+    }
+
+    private static void assertColumn(String column, String type, String defaultValue) throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "select data_type, is_nullable, column_default from information_schema.columns "
+                                + "where table_name = 'users' and column_name = '" + column + "'")) {
+            assertTrue(rs.next(), column + " column missing");
+            assertEquals(type, rs.getString("data_type"));
+            assertEquals("NO", rs.getString("is_nullable"));
+            assertTrue(rs.getString("column_default").startsWith(defaultValue));
+        }
+    }
+
+    private static Connection connection() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+}
