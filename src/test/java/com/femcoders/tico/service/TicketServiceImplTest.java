@@ -277,6 +277,19 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void should_return_ticket_when_user_with_admin_and_employee_roles_reads_ticket_of_another_user() {
+        User dualRole = new User();
+        dualRole.setId(96L);
+        dualRole.setRoles(Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(dualRole);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        assertEquals(ticketResponse, ticketService.getTicketById(1L));
+    }
+
+    @Test
     void whenAssignLabel_thenLabelIsAssigned() {
         Label label = new Label();
         label.setId(1L);
