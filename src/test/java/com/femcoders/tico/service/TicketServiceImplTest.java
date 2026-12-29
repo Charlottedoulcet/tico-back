@@ -92,7 +92,7 @@ class TicketServiceImplTest {
         ticketResponse = new TicketResponse(
                 1L, "Titulo test", "Descripcion test larga",
                 TicketStatus.OPEN, TicketPriority.MEDIUM,
-                "Employee Test", null, null,
+                1L, "Employee Test", null, null,
                 Set.of(), null, null, null, null, null, 0L);
     }
 
