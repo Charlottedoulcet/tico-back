@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import com.femcoders.tico.dto.request.AdminCreateUserRequest;
 import com.femcoders.tico.dto.request.UpdateUserRequest;
+import com.femcoders.tico.dto.response.CreateUserResponse;
 import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
@@ -91,9 +92,12 @@ class UserServiceImplTest {
         when(activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION)).thenReturn("ABC123");
         when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
 
-        UserResponse result = userService.createUser(createRequest);
+        CreateUserResponse result = userService.createUser(createRequest);
 
         assertNotNull(result);
+        assertTrue(result.activationEmailSent());
+        assertNull(result.message());
+        assertEquals("ana@tico.com", result.email());
 
         verify(activationService).generateCodeAndSaveToken(user, TokenType.ACTIVATION);
         verify(emailService).sendActivationEmail("ana@tico.com", "Ana García", "ABC123");
@@ -111,11 +115,31 @@ class UserServiceImplTest {
 
         when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
 
-        UserResponse result = assertDoesNotThrow(() -> userService.createUser(createRequest));
+        CreateUserResponse result = assertDoesNotThrow(() -> userService.createUser(createRequest));
 
         assertNotNull(result);
 
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void should_return_activation_email_sent_false_with_message_when_email_fails() {
+        when(userMapper.toEntity(createRequest)).thenReturn(user);
+        when(passwordEncoder.encode(anyString())).thenReturn("hashed_temp_password");
+        when(userRepository.save(user)).thenReturn(user);
+        when(activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION)).thenReturn("ABC123");
+        doThrow(new RuntimeException("SMTP caído")).when(emailService)
+                .sendActivationEmail(anyString(), anyString(), anyString());
+        when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+
+        CreateUserResponse result = assertDoesNotThrow(() -> userService.createUser(createRequest));
+
+        assertFalse(result.activationEmailSent());
+        assertEquals("Usuario creado, pero no se ha podido enviar el email de activación.", result.message());
+        assertEquals(1L, result.id());
+        assertEquals("ana@tico.com", result.email());
+        verify(userRepository, times(1)).save(user);
+        verify(activationService).generateCodeAndSaveToken(user, TokenType.ACTIVATION);
     }
 
     @Test
