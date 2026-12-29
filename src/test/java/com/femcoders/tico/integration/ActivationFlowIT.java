@@ -49,9 +49,21 @@ class ActivationFlowIT {
 
     @MockitoBean private EmailService emailService;
 
+    // The limiter caps new counters per remote address, so each request comes from its own address.
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_ADDRESS =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor freshAddress() {
+        return request -> {
+            int n = NEXT_ADDRESS.incrementAndGet();
+            request.setRemoteAddr("10." + (n >> 16 & 255) + "." + (n >> 8 & 255) + "." + (n & 255));
+            return request;
+        };
+    }
+
     private void resend(String email, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().is(expectedStatus));
@@ -59,7 +71,7 @@ class ActivationFlowIT {
 
     private void resendEmptyOk(String email) throws Exception {
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().isOk())
@@ -68,7 +80,7 @@ class ActivationFlowIT {
 
     private void requestResetEmptyOk(String email) throws Exception {
         mockMvc.perform(post("/api/auth/password/request")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().isOk())
@@ -77,7 +89,7 @@ class ActivationFlowIT {
 
     private void requestReset(String email, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/auth/password/request")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().is(expectedStatus));
@@ -123,7 +135,7 @@ class ActivationFlowIT {
         saveToken(user, "OLD123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(30));
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"maria@test.com\"}"))
                 .andExpect(status().isOk());
@@ -214,7 +226,7 @@ class ActivationFlowIT {
         }
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"lock3@test.com\"}"))
                 .andExpect(status().isOk());
@@ -236,7 +248,7 @@ class ActivationFlowIT {
         long tokensBefore = tokenRepository.count();
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"flood@test.com\"}"))
                 .andExpect(status().isTooManyRequests())

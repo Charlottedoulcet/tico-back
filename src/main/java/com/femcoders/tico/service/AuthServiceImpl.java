@@ -75,16 +75,16 @@ public class AuthServiceImpl implements AuthService {
             throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
         }
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
-
-        if (!Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
-            throw new BadRequestException("Activa tu cuenta antes de resetear la contraseña");
+        // Same empty answer for unknown, inactive and deactivated accounts: nothing is sent.
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null || !Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
+            return;
         }
 
-        // Only an email that will really be sent consumes the allowance shared with activation resends.
+        // Only an email that will really be sent consumes the allowance shared with activation resends;
+        // when it is used up, the email is skipped silently.
         if (!rateLimiterService.tryConsume(email.toLowerCase())) {
-            throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
+            return;
         }
 
         tokenRepository.invalidatePendingTokens(user.getId(), TokenType.RESET);

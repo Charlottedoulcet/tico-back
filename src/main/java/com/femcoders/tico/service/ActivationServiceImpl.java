@@ -26,6 +26,7 @@ import com.femcoders.tico.repository.UserRepository;
 public class ActivationServiceImpl implements ActivationService {
 
   private static final int MAX_FAILED_ATTEMPTS = 5;
+  private static final String RESEND_KEY_PREFIX = "resend-request|";
   private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   private final ActivationTokenRepository tokenRepository;
@@ -75,19 +76,20 @@ public class ActivationServiceImpl implements ActivationService {
   @Override
   @Transactional
   public void resendCode(String email) {
-    User user = userRepository.findByEmail(email)
-        .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
-
-    if (Boolean.TRUE.equals(user.getDeactivated())) {
-      throw new ResourceNotFoundException("Usuario", "email", email);
-    }
-
-    if (Boolean.TRUE.equals(user.getIsActive())) {
-      throw new IllegalStateException("La cuenta ya está activada");
-    }
-
-    if (!rateLimiterService.tryConsume(email.toLowerCase())) {
+    // Own allowance, taken before the lookup so the answer does not depend on the account.
+    if (!rateLimiterService.tryConsume(RESEND_KEY_PREFIX + email.toLowerCase())) {
       throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
+    }
+
+    // Same empty answer for unknown, deactivated and already active accounts: nothing is sent.
+    User user = userRepository.findByEmail(email).orElse(null);
+    if (user == null || Boolean.TRUE.equals(user.getDeactivated()) || Boolean.TRUE.equals(user.getIsActive())) {
+      return;
+    }
+
+    // Shared allowance of real sends: when it is used up, the email is skipped silently.
+    if (!rateLimiterService.tryConsume(email.toLowerCase())) {
+      return;
     }
 
     tokenRepository.invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);

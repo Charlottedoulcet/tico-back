@@ -64,8 +64,7 @@ class ActivationServiceImplTest {
         user.setIsActive(false);
 
         // The per-email allowance of the resend has its own prefixed key; by default it has room.
-        lenient().when(rateLimiterService.tryConsume(argThat(k -> k != null && !k.equals("ana@tico.com")
-                && k.endsWith("ana@tico.com")))).thenReturn(true);
+        lenient().when(rateLimiterService.tryConsume(anyString())).thenReturn(true);
 
         validToken = new ActivationToken();
         validToken.setUser(user); 
