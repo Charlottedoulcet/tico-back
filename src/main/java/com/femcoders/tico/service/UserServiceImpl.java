@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 
 import com.femcoders.tico.dto.request.AdminCreateUserRequest;
 import com.femcoders.tico.dto.request.UpdateUserRequest;
+import com.femcoders.tico.dto.response.CreateUserResponse;
 import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
@@ -44,6 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserServiceImpl implements UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserServiceImpl.class);
+    private static final String ACTIVATION_EMAIL_FAILED_MESSAGE =
+            "Usuario creado, pero no se ha podido enviar el email de activación.";
 
     private final UserRepository userRepository;
     private final UserMapper userMapper;
@@ -56,7 +59,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public UserResponse createUser(AdminCreateUserRequest userDto) {
+    public CreateUserResponse createUser(AdminCreateUserRequest userDto) {
         requireRoles(userDto.roles());
         if (userRepository.existsByEmailIgnoreCase(normalizeEmail(userDto.email()))) {
             throw new ConflictException("Ya existe un usuario con ese email.");
@@ -68,15 +71,21 @@ public class UserServiceImpl implements UserService {
 
         String code = activationService.generateCodeAndSaveToken(savedUser, TokenType.ACTIVATION);
 
+        boolean emailSent;
         try {
             emailService.sendActivationEmail(savedUser.getEmail(), savedUser.getName(), code);
+            emailSent = true;
         } catch (Exception e) {
             log.warn("No se pudo enviar el email de activación al usuario {} ({}): {}", savedUser.getId(),
                     EmailMaskingUtils.maskEmail(savedUser.getEmail()),
                     EmailMaskingUtils.describeCause(e, savedUser.getEmail()));
+            emailSent = false;
         }
 
-        return userMapper.toResponseDTO(savedUser);
+        UserResponse base = userMapper.toResponseDTO(savedUser);
+        return new CreateUserResponse(base.id(), base.name(), base.email(), base.roles(), base.isActive(),
+                base.openTickets(), base.createdAt(), base.deactivated(), emailSent,
+                emailSent ? null : ACTIVATION_EMAIL_FAILED_MESSAGE);
     }
 
     @Override

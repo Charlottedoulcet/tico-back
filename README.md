@@ -123,6 +123,7 @@ src/main/java/com/femcoders/tico/
 │   │   └── UpdateUserRequest.java
 │   └── response/
 │       ├── AuthResponse.java
+│       ├── CreateUserResponse.java
 │       ├── LabelResponse.java
 │       ├── LabelSummary.java
 │       ├── LabelTicketCountsResponse.java
@@ -571,7 +572,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                 | Descripción                                                         |
 | ------ | ------------------------ | ------------------------------------------------------------------- |
-| POST   | `/api/users`             | Crear usuario (empleado)                                            |
+| POST   | `/api/users`             | Crear usuario (empleado). Responde 201 con los campos del usuario más `activationEmailSent` y `message` (`null` si el email de activación se envió; si falló, `false` y "Usuario creado, pero no se ha podido enviar el email de activación.") |
 | GET    | `/api/users`             | Listar todos los usuarios (paginado)                                |
 | GET    | `/api/users/admins`      | Listar todos los administradores                                    |
 | GET    | `/api/users/{id}`        | Obtener usuario por ID                                              |
