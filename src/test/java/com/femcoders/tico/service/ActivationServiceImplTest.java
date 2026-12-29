@@ -19,7 +19,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import com.femcoders.tico.service.event.ActivationEmailEvent;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -42,6 +44,9 @@ class ActivationServiceImplTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @Mock
     private RateLimiterService rateLimiterService;
@@ -153,7 +158,7 @@ class ActivationServiceImplTest {
 
         assertDoesNotThrow(() -> activationService.resendCode("noexiste@tico.com"));
 
-        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
         verify(tokenRepository, never()).save(any());
     }
 
@@ -164,7 +169,7 @@ class ActivationServiceImplTest {
 
         assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
         verify(tokenRepository, never()).save(any());
     }
 
@@ -177,7 +182,7 @@ class ActivationServiceImplTest {
 
         verify(tokenRepository).invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);
         verify(tokenRepository).save(any(ActivationToken.class));
-        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), anyString());
+        verify(eventPublisher).publishEvent(any(ActivationEmailEvent.class));
     }
 
     @ParameterizedTest
@@ -189,7 +194,7 @@ class ActivationServiceImplTest {
 
         assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
     }
@@ -318,7 +323,7 @@ class ActivationServiceImplTest {
 
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
-        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -330,7 +335,7 @@ class ActivationServiceImplTest {
 
         verify(userRepository, never()).findByEmailIgnoreCase(any());
         verify(rateLimiterService, never()).tryConsume("ghost@tico.com");
-        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
@@ -383,11 +388,12 @@ class ActivationServiceImplTest {
         activationService.resendCode("ana@tico.com");
 
         org.mockito.ArgumentCaptor<ActivationToken> saved = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
-        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<ActivationEmailEvent> sent = org.mockito.ArgumentCaptor
+                .forClass(ActivationEmailEvent.class);
         verify(tokenRepository).save(saved.capture());
-        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), sent.capture());
-        assertEquals(6, sent.getValue().length());
-        assertEquals("hash_" + sent.getValue(), saved.getValue().getCode());
+        verify(eventPublisher).publishEvent(sent.capture());
+        assertEquals(6, sent.getValue().code().length());
+        assertEquals("hash_" + sent.getValue().code(), saved.getValue().getCode());
     }
 
     @Test
@@ -410,32 +416,15 @@ class ActivationServiceImplTest {
     }
 
     @Test
-    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_resend_email_fails() {
-        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
-                .getLogger(ActivationServiceImpl.class);
-        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            user.setId(31L);
-            when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-            when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
-            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@tico.com");
-            doThrow(failure).when(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+    void should_publish_event_and_not_throw_when_mail_service_would_fail() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
+        lenient().doThrow(new IllegalStateException("SMTP down")).when(emailService)
+                .sendActivationEmail(anyString(), anyString(), anyString());
 
-            IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                    () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-            assertSame(failure, thrown);
-            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
-                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
-                            + e.getThrowableProxy().getMessage()))
-                    .toList();
-            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
-                    && l.contains("SMTP caído")));
-            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@tico.com")));
-        } finally {
-            logger.detachAppender(appender);
-        }
+        verify(eventPublisher).publishEvent(any(ActivationEmailEvent.class));
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
 }

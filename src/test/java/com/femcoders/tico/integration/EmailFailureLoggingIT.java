@@ -1,6 +1,7 @@
 package com.femcoders.tico.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
@@ -24,9 +25,9 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
 
 import ch.qos.logback.classic.Level;
@@ -41,14 +42,16 @@ import jakarta.mail.internet.MimeMessage;
 // application.properties fixes the PostgreSQL dialect, whose row lock syntax H2 does not know.
 @SpringBootTest(properties = "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect")
 @AutoConfigureMockMvc
-@Transactional
 @ActiveProfiles("test")
 class EmailFailureLoggingIT {
 
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_ADDRESS =
+            new java.util.concurrent.atomic.AtomicInteger();
     private static final String ADDRESS = "\"user name\"@test.com";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
+    @Autowired private ActivationTokenRepository tokenRepository;
 
     @MockitoBean private JavaMailSenderImpl mailSender;
 
@@ -70,6 +73,15 @@ class EmailFailureLoggingIT {
     @AfterEach
     void detachAppender() {
         root.detachAppender(appender);
+        // These tests commit (the mail goes out after commit), so they clean up after themselves.
+        tokenRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    // The mail is sent after commit on another thread: wait for the failure to be logged.
+    private void awaitErrorLog() {
+        await().atMost(java.time.Duration.ofSeconds(5))
+                .until(() -> appender.list.stream().anyMatch(e -> e.getLevel() == Level.ERROR));
     }
 
     private List<String> allLogsWithStackTraces() {
@@ -91,9 +103,13 @@ class EmailFailureLoggingIT {
     private void postEmailRequest(String url) throws Exception {
         mockMvc.perform(post(url)
                 .with(csrf())
+                .with(request -> {
+                    request.setRemoteAddr("10.9.0." + NEXT_ADDRESS.incrementAndGet());
+                    return request;
+                })
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"\\\"user name\\\"@test.com\"}"))
-                .andExpect(status().isInternalServerError());
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -101,7 +117,9 @@ class EmailFailureLoggingIT {
         saveUser(false);
 
         postEmailRequest("/api/activation/resend");
+        awaitErrorLog();
 
+        assertThat(appender.list.stream().filter(e -> e.getLevel() == Level.ERROR)).hasSize(1);
         assertThat(appender.list).anyMatch(e -> e.getLevel() == Level.ERROR);
         assertThat(allLogsWithStackTraces()).anyMatch(l -> l.contains("550 rejected"));
         assertThat(allLogsWithStackTraces()).noneMatch(l -> l.contains("user name"));
@@ -112,7 +130,9 @@ class EmailFailureLoggingIT {
         saveUser(true);
 
         postEmailRequest("/api/auth/password/request");
+        awaitErrorLog();
 
+        assertThat(appender.list.stream().filter(e -> e.getLevel() == Level.ERROR)).hasSize(1);
         assertThat(appender.list).anyMatch(e -> e.getLevel() == Level.ERROR);
         assertThat(allLogsWithStackTraces()).anyMatch(l -> l.contains("550 rejected"));
         assertThat(allLogsWithStackTraces()).noneMatch(l -> l.contains("user name"));
@@ -124,6 +144,7 @@ class EmailFailureLoggingIT {
         when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException("no session for " + ADDRESS));
 
         postEmailRequest("/api/auth/password/request");
+        awaitErrorLog();
 
         assertThat(allLogsWithStackTraces()).anyMatch(l -> l.contains("IllegalStateException"));
         assertThat(allLogsWithStackTraces()).noneMatch(l -> l.contains("user name"));

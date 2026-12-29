@@ -9,6 +9,10 @@ import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.service.EmailService;
+import com.femcoders.tico.service.event.ActivationEmailEvent;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class ActivationFlowIT {
 
     @Autowired private MockMvc mockMvc;
@@ -49,6 +54,17 @@ class ActivationFlowIT {
     @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @MockitoBean private EmailService emailService;
+    @Autowired private ApplicationEvents events;
+
+    // The test transaction never commits, so the mail listeners (AFTER_COMMIT) do not run here:
+    // what the services hand over is read from the published events.
+    private java.util.List<ActivationEmailEvent> activationEvents() {
+        return events.stream(ActivationEmailEvent.class).toList();
+    }
+
+    private java.util.List<PasswordResetEmailEvent> resetEvents() {
+        return events.stream(PasswordResetEmailEvent.class).toList();
+    }
 
     // The limiter caps new counters per remote address, so each request comes from its own address.
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_ADDRESS =
@@ -71,9 +87,8 @@ class ActivationFlowIT {
     }
 
     private String lastActivationCodeSentTo(String email) {
-        org.mockito.ArgumentCaptor<String> captor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(emailService, org.mockito.Mockito.atLeastOnce()).sendActivationEmail(org.mockito.ArgumentMatchers.eq(email), anyString(), captor.capture());
-        return captor.getValue();
+        return activationEvents().stream().filter(e -> e.toEmail().equals(email))
+                .reduce((first, second) -> second).orElseThrow().code();
     }
 
     private void resendEmptyOk(String email) throws Exception {
@@ -176,14 +191,14 @@ class ActivationFlowIT {
     void requestReset_codeInDatabaseIsNeverThePlainCodeFromTheEmail() throws Exception {
         saveUser("rflow@test.com", true);
         requestReset("rflow@test.com", 200);
-        org.mockito.ArgumentCaptor<String> captor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendResetEmail(org.mockito.ArgumentMatchers.eq("rflow@test.com"), anyString(), captor.capture());
+        String sentCode = resetEvents().stream().filter(e -> e.toEmail().equals("rflow@test.com"))
+                .reduce((first, second) -> second).orElseThrow().code();
 
         java.util.List<String> stored = jdbcTemplate.queryForList(
                 "select code from activation_tokens where type = 'RESET'", String.class);
-        assertFalse(stored.contains(captor.getValue()));
+        assertFalse(stored.contains(sentCode));
 
-        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("rflow@test.com", captor.getValue(), "brandNew99", "brandNew99");
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("rflow@test.com", sentCode, "brandNew99", "brandNew99");
         mockMvc.perform(post("/api/auth/password/confirm")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -298,7 +313,7 @@ class ActivationFlowIT {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.mensaje").value(org.hamcrest.Matchers.containsString("Espera")));
 
-        verify(emailService, times(3)).sendActivationEmail(anyString(), anyString(), anyString());
+        assertEquals(3, activationEvents().size());
         assertEquals(tokensBefore, tokenRepository.count());
     }
 
@@ -329,7 +344,7 @@ class ActivationFlowIT {
 
         requestReset("resetflood@test.com", 429);
 
-        verify(emailService, times(3)).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(3, resetEvents().size());
     }
 
     @Test
@@ -346,8 +361,8 @@ class ActivationFlowIT {
         requestResetEmptyOk("mixed@test.com");
         requestResetEmptyOk("mixed@test.com");
 
-        verify(emailService, times(2)).sendActivationEmail(anyString(), anyString(), anyString());
-        verify(emailService, times(1)).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(2, activationEvents().size());
+        assertEquals(1, resetEvents().size());
     }
 
     @Test
@@ -361,7 +376,7 @@ class ActivationFlowIT {
         requestResetEmptyOk("ghost@test.com");
 
         resend("victim@test.com", 200);
-        verify(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+        assertEquals(1, activationEvents().size());
     }
 
     private int freshEmailsAllowedFromOneAddress(String address, String prefix, boolean existing, String path)
@@ -429,7 +444,7 @@ class ActivationFlowIT {
         // Resend: an account that got reset emails (shared counter exists) and then became inactive.
         User wasActive = saveUser("was-active@test.com", true);
         requestResetEmptyOk("was-active@test.com");
-        verify(emailService).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(1, resetEvents().size());
         wasActive.setIsActive(false);
         userRepository.save(wasActive);
         assertEquals(
@@ -439,7 +454,7 @@ class ActivationFlowIT {
         // Reset request: an account that got activation emails and then became active.
         User wasInactive = saveUser("was-inactive@test.com", false);
         resendEmptyOk("was-inactive@test.com");
-        verify(emailService).sendActivationEmail(org.mockito.ArgumentMatchers.eq("was-inactive@test.com"), anyString(), anyString());
+        assertEquals(1, activationEvents().stream().filter(e -> e.toEmail().equals("was-inactive@test.com")).count());
         wasInactive.setIsActive(true);
         userRepository.save(wasInactive);
         assertEquals(
@@ -453,13 +468,13 @@ class ActivationFlowIT {
         for (int i = 0; i < 3; i++) {
             requestResetEmptyOk("busy@test.com");
         }
-        verify(emailService, times(3)).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(3, resetEvents().size());
         user.setIsActive(false);
         userRepository.save(user);
 
         resendEmptyOk("busy@test.com");
 
-        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        assertEquals(0, activationEvents().size());
         assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
                 "busy@test.com", TokenType.ACTIVATION).isEmpty());
     }
@@ -485,8 +500,8 @@ class ActivationFlowIT {
         requestResetEmptyOk("off-x@test.com");
         requestResetEmptyOk("off-y@test.com");
 
-        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
-        verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(0, activationEvents().size());
+        assertEquals(0, resetEvents().size());
         assertEquals(0, tokenRepository.count());
     }
 
@@ -590,7 +605,7 @@ class ActivationFlowIT {
         resendEmptyOk("off@test.com");
         resendEmptyOk("nobody@test.com");
 
-        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        assertEquals(0, activationEvents().size());
         assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
                 "off@test.com", TokenType.ACTIVATION).isEmpty());
     }
@@ -632,7 +647,7 @@ class ActivationFlowIT {
 
         requestResetEmptyOk("off3@test.com");
 
-        verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(0, resetEvents().size());
     }
 
     @Test
