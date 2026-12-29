@@ -79,7 +79,7 @@ class LabelServiceImplTest {
         when(labelRepository.existsByNameIgnoreCase("Software")).thenReturn(false);
         when(labelMapper.toEntity(mockRequest)).thenReturn(mockLabel);
         when(labelRepository.save(mockLabel)).thenReturn(mockLabel);
-        when(labelMapper.toResponseDto(mockLabel)).thenReturn(mockResponse);
+        when(labelMapper.toResponseDto(mockLabel, 0L, 0L)).thenReturn(mockResponse);
 
         LabelResponse result = labelService.createLabel(mockRequest);
 
@@ -129,7 +129,7 @@ class LabelServiceImplTest {
     void deactivateLabel_ShouldThrowException_WhenHasActiveTickets() {
 
         when(labelRepository.findById(1L)).thenReturn(Optional.of(mockLabel));
-        mockLabel.setTickets(Set.of(createActiveTicket()));
+        when(ticketRepository.existsNonClosedByLabelId(1L)).thenReturn(true);
         assertThrows(BadRequestException.class, ()
                 -> labelService.deactivateLabel(1L)
         );
