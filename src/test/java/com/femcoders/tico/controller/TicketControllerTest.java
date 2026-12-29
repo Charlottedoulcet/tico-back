@@ -46,7 +46,7 @@ class TicketControllerTest {
                 1L, "Titulo test", "Descripcion test larga",
                 TicketStatus.OPEN, TicketPriority.MEDIUM,
                 "Employee Test", null, null,
-                Set.of(), null, null, null, null, null);
+                Set.of(), null, null, null, null, null, 0L);
     }
 
 
@@ -91,19 +91,19 @@ class TicketControllerTest {
 
     @Test
     void whenAssignAdmin_thenReturns200() {
-        AssignAdminRequest request = new AssignAdminRequest(2L);
-        when(ticketService.assignAdmin(1L, 2L)).thenReturn(ticketResponse);
+        AssignAdminRequest request = new AssignAdminRequest(2L, null);
+        when(ticketService.assignAdmin(1L, 2L, null)).thenReturn(ticketResponse);
 
         ResponseEntity<TicketResponse> result = ticketController.assignAdmin(1L, request);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
-        verify(ticketService, times(1)).assignAdmin(1L, 2L);
+        verify(ticketService, times(1)).assignAdmin(1L, 2L, null);
     }
 
     @Test
     void whenAssignAdmin_withNonExistentTicket_thenThrowsResourceNotFoundException() {
-        AssignAdminRequest request = new AssignAdminRequest(2L);
-        when(ticketService.assignAdmin(99L, 2L))
+        AssignAdminRequest request = new AssignAdminRequest(2L, null);
+        when(ticketService.assignAdmin(99L, 2L, null))
                 .thenThrow(new ResourceNotFoundException("Ticket", "id", 99L));
 
         assertThrows(ResourceNotFoundException.class,
@@ -113,8 +113,8 @@ class TicketControllerTest {
 
     @Test
     void whenChangePriority_thenReturns200() {
-        ChangePriorityRequest request = new ChangePriorityRequest(TicketPriority.HIGH);
-        when(ticketService.changePriority(1L, TicketPriority.HIGH)).thenReturn(ticketResponse);
+        ChangePriorityRequest request = new ChangePriorityRequest(TicketPriority.HIGH, null);
+        when(ticketService.changePriority(1L, TicketPriority.HIGH, null)).thenReturn(ticketResponse);
 
         ResponseEntity<TicketResponse> result = ticketController.changePriority(1L, request);
 
@@ -124,8 +124,8 @@ class TicketControllerTest {
 
     @Test
     void whenChangeStatus_thenReturns200() {
-        ChangeStatusRequest request = new ChangeStatusRequest(TicketStatus.IN_PROGRESS);
-        when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS)).thenReturn(ticketResponse);
+        ChangeStatusRequest request = new ChangeStatusRequest(TicketStatus.IN_PROGRESS, null);
+        when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null)).thenReturn(ticketResponse);
 
         ResponseEntity<TicketResponse> result = ticketController.changeStatus(1L, request);
 
@@ -135,8 +135,8 @@ class TicketControllerTest {
 
     @Test
     void whenCloseTicket_thenReturns200() {
-        CloseTicketRequest request = new CloseTicketRequest("Ticket resuelto");
-        when(ticketService.closeTicket(1L, "Ticket resuelto")).thenReturn(ticketResponse);
+        CloseTicketRequest request = new CloseTicketRequest("Ticket resuelto", null);
+        when(ticketService.closeTicket(1L, "Ticket resuelto", null)).thenReturn(ticketResponse);
 
         ResponseEntity<TicketResponse> result = ticketController.closeTicket(1L, request);
 
@@ -146,20 +146,20 @@ class TicketControllerTest {
 
     @Test
     void whenReopenTicket_thenReturns200() {
-        when(ticketService.reopenTicket(1L)).thenReturn(ticketResponse);
+        when(ticketService.reopenTicket(1L, null)).thenReturn(ticketResponse);
 
-        ResponseEntity<TicketResponse> result = ticketController.reopenTicket(1L);
+        ResponseEntity<TicketResponse> result = ticketController.reopenTicket(1L, null);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
     }
 
     @Test
     void whenReopenTicket_withNonExistentTicket_thenThrowsResourceNotFoundException() {
-        when(ticketService.reopenTicket(99L))
+        when(ticketService.reopenTicket(99L, null))
                 .thenThrow(new ResourceNotFoundException("Ticket", "id", 99L));
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketController.reopenTicket(99L));
+                () -> ticketController.reopenTicket(99L, null));
     }
 
 
@@ -180,5 +180,44 @@ class TicketControllerTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> ticketController.getTicketById(99L));
+    }
+
+    @Test
+    void should_pass_the_body_version_to_the_service_on_assign_admin() {
+        when(ticketService.assignAdmin(1L, 2L, 7L)).thenReturn(ticketResponse);
+
+        ticketController.assignAdmin(1L, new AssignAdminRequest(2L, 7L));
+
+        verify(ticketService).assignAdmin(1L, 2L, 7L);
+    }
+
+    @Test
+    void should_pass_the_body_version_to_the_service_on_priority_status_and_close() {
+        when(ticketService.changePriority(1L, TicketPriority.HIGH, 7L)).thenReturn(ticketResponse);
+        when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, 7L)).thenReturn(ticketResponse);
+        when(ticketService.closeTicket(1L, "Resuelto", 7L)).thenReturn(ticketResponse);
+
+        ticketController.changePriority(1L, new ChangePriorityRequest(TicketPriority.HIGH, 7L));
+        ticketController.changeStatus(1L, new ChangeStatusRequest(TicketStatus.IN_PROGRESS, 7L));
+        ticketController.closeTicket(1L, new CloseTicketRequest("Resuelto", 7L));
+
+        verify(ticketService).changePriority(1L, TicketPriority.HIGH, 7L);
+        verify(ticketService).changeStatus(1L, TicketStatus.IN_PROGRESS, 7L);
+        verify(ticketService).closeTicket(1L, "Resuelto", 7L);
+    }
+
+    @Test
+    void should_pass_the_query_version_to_the_service_on_reopen_and_labels() {
+        when(ticketService.reopenTicket(1L, 7L)).thenReturn(ticketResponse);
+        when(ticketService.assignLabel(1L, 3L, 7L)).thenReturn(ticketResponse);
+        when(ticketService.removeLabel(1L, 3L, 7L)).thenReturn(ticketResponse);
+
+        ticketController.reopenTicket(1L, 7L);
+        ticketController.assignLabel(1L, 3L, 7L);
+        ticketController.removeLabel(1L, 3L, 7L);
+
+        verify(ticketService).reopenTicket(1L, 7L);
+        verify(ticketService).assignLabel(1L, 3L, 7L);
+        verify(ticketService).removeLabel(1L, 3L, 7L);
     }
 }

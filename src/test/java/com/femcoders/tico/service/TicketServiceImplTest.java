@@ -26,6 +26,7 @@ import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.TicketMapper;
 import com.femcoders.tico.repository.LabelRepository;
@@ -86,7 +87,7 @@ class TicketServiceImplTest {
                 1L, "Titulo test", "Descripcion test larga",
                 TicketStatus.OPEN, TicketPriority.MEDIUM,
                 "Employee Test", null, null,
-                Set.of(), null, null, null, null, null);
+                Set.of(), null, null, null, null, null, 0L);
     }
 
     @Test
@@ -114,7 +115,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.assignAdmin(1L, 2L);
+        TicketResponse result = ticketService.assignAdmin(1L, 2L, null);
 
         assertNotNull(result);
         assertEquals(admin, ticket.getAssignedTo());
@@ -128,7 +129,7 @@ class TicketServiceImplTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
 
         assertThrows(BadRequestException.class,
-                () -> ticketService.assignAdmin(1L, 2L));
+                () -> ticketService.assignAdmin(1L, 2L, null));
     }
 
     @Test
@@ -138,7 +139,7 @@ class TicketServiceImplTest {
         when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
 
         assertThrows(BadRequestException.class,
-                () -> ticketService.assignAdmin(1L, 2L));
+                () -> ticketService.assignAdmin(1L, 2L, null));
         verify(ticketRepository, never()).save(any());
     }
 
@@ -147,7 +148,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.assignAdmin(99L, 2L));
+                () -> ticketService.assignAdmin(99L, 2L, null));
     }
 
     @Test
@@ -156,7 +157,7 @@ class TicketServiceImplTest {
         when(userRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.assignAdmin(1L, 99L));
+                () -> ticketService.assignAdmin(1L, 99L, null));
     }
 
     @Test
@@ -167,7 +168,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.closeTicket(1L, "Mensaje de cierre");
+        ticketService.closeTicket(1L, "Mensaje de cierre", null);
 
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         assertNotNull(ticket.getClosedAt());
@@ -181,7 +182,7 @@ class TicketServiceImplTest {
         when(authService.getAuthenticatedUser()).thenReturn(admin);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.closeTicket(1L, null);
+        ticketService.closeTicket(1L, null, null);
 
         verify(ticketRepository, never()).save(any());
     }
@@ -195,7 +196,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.reopenTicket(1L);
+        ticketService.reopenTicket(1L, null);
 
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
         assertNull(ticket.getClosedAt());
@@ -206,7 +207,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
 
         assertThrows(BadRequestException.class,
-                () -> ticketService.reopenTicket(1L));
+                () -> ticketService.reopenTicket(1L, null));
     }
 
     @Test
@@ -214,7 +215,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.reopenTicket(99L));
+                () -> ticketService.reopenTicket(99L, null));
     }
 
     @Test
@@ -286,7 +287,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.assignLabel(1L, 1L);
+        TicketResponse result = ticketService.assignLabel(1L, 1L, null);
 
         assertNotNull(result);
         assertTrue(ticket.getLabels().contains(label));
@@ -298,7 +299,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.assignLabel(99L, 1L));
+                () -> ticketService.assignLabel(99L, 1L, null));
     }
 
     @Test
@@ -307,7 +308,7 @@ class TicketServiceImplTest {
         when(labelRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.assignLabel(1L, 99L));
+                () -> ticketService.assignLabel(1L, 99L, null));
     }
 
     @Test
@@ -321,7 +322,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.removeLabel(1L, 1L);
+        TicketResponse result = ticketService.removeLabel(1L, 1L, null);
 
         assertNotNull(result);
         assertFalse(ticket.getLabels().contains(label));
@@ -333,7 +334,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.removeLabel(99L, 1L));
+                () -> ticketService.removeLabel(99L, 1L, null));
     }
 
     @Test
@@ -342,7 +343,7 @@ class TicketServiceImplTest {
         when(labelRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.removeLabel(1L, 99L));
+                () -> ticketService.removeLabel(1L, 99L, null));
     }
 
     @Test
@@ -353,7 +354,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.changePriority(1L, TicketPriority.HIGH);
+        TicketResponse result = ticketService.changePriority(1L, TicketPriority.HIGH, null);
 
         assertNotNull(result);
         assertEquals(TicketPriority.HIGH, ticket.getPriority());
@@ -365,7 +366,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.changePriority(99L, TicketPriority.HIGH));
+                () -> ticketService.changePriority(99L, TicketPriority.HIGH, null));
     }
 
     @Test
@@ -378,7 +379,7 @@ class TicketServiceImplTest {
         when(authService.getAuthenticatedUser()).thenReturn(admin);
 
         assertThrows(BadRequestException.class,
-                () -> ticketService.changePriority(1L, TicketPriority.HIGH));
+                () -> ticketService.changePriority(1L, TicketPriority.HIGH, null));
     }
 
     @Test
@@ -389,7 +390,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS);
+        TicketResponse result = ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null);
 
         assertNotNull(result);
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
@@ -404,7 +405,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        TicketResponse result = ticketService.changeStatus(1L, TicketStatus.CLOSED);
+        TicketResponse result = ticketService.changeStatus(1L, TicketStatus.CLOSED, null);
 
         assertNotNull(result);
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
@@ -416,7 +417,7 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
-                () -> ticketService.changeStatus(99L, TicketStatus.IN_PROGRESS));
+                () -> ticketService.changeStatus(99L, TicketStatus.IN_PROGRESS, null));
     }
 
     @Test
@@ -429,6 +430,139 @@ class TicketServiceImplTest {
         when(authService.getAuthenticatedUser()).thenReturn(admin);
 
         assertThrows(BadRequestException.class,
-                () -> ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS));
+                () -> ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null));
+    }
+
+    private void assertNothingSentNorSaved() {
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher, notificationService);
+    }
+
+    private void givenStaleTicketForAssignedAdmin() {
+        ticket.setAssignedTo(admin);
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+    }
+
+    @Test
+    void should_throw_conflict_when_assign_admin_with_outdated_version() {
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+
+        assertThrows(ConflictException.class, () -> ticketService.assignAdmin(1L, 2L, 2L));
+
+        assertNull(ticket.getAssignedTo());
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_assign_label_with_outdated_version() {
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+
+        assertThrows(ConflictException.class, () -> ticketService.assignLabel(1L, 1L, 2L));
+
+        assertTrue(ticket.getLabels().isEmpty());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_remove_label_with_outdated_version() {
+        Label label = new Label();
+        label.setId(1L);
+        ticket.getLabels().add(label);
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+
+        assertThrows(ConflictException.class, () -> ticketService.removeLabel(1L, 1L, 2L));
+
+        assertEquals(1, ticket.getLabels().size());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_change_priority_with_outdated_version() {
+        givenStaleTicketForAssignedAdmin();
+
+        assertThrows(ConflictException.class,
+                () -> ticketService.changePriority(1L, TicketPriority.HIGH, 2L));
+
+        assertEquals(TicketPriority.MEDIUM, ticket.getPriority());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_change_status_with_outdated_version() {
+        givenStaleTicketForAssignedAdmin();
+
+        assertThrows(ConflictException.class,
+                () -> ticketService.changeStatus(1L, TicketStatus.CLOSED, 2L));
+
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_close_ticket_with_outdated_version() {
+        givenStaleTicketForAssignedAdmin();
+
+        assertThrows(ConflictException.class, () -> ticketService.closeTicket(1L, "Cierre", 2L));
+
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertNull(ticket.getClosingMessage());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_throw_conflict_when_closing_an_already_closed_ticket_with_outdated_version() {
+        ticket.setStatus(TicketStatus.CLOSED);
+        givenStaleTicketForAssignedAdmin();
+
+        assertThrows(ConflictException.class, () -> ticketService.closeTicket(1L, null, 2L));
+    }
+
+    @Test
+    void should_throw_conflict_when_reopen_ticket_with_outdated_version() {
+        ticket.setStatus(TicketStatus.CLOSED);
+        givenStaleTicketForAssignedAdmin();
+
+        assertThrows(ConflictException.class, () -> ticketService.reopenTicket(1L, 2L));
+
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertNothingSentNorSaved();
+    }
+
+    @Test
+    void should_apply_change_when_version_matches_the_ticket() {
+        givenStaleTicketForAssignedAdmin();
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.changePriority(1L, TicketPriority.HIGH, 3L);
+
+        assertEquals(TicketPriority.HIGH, ticket.getPriority());
+        verify(ticketRepository).save(ticket);
+    }
+
+    @Test
+    void should_keep_the_assigned_admin_error_when_version_is_also_outdated() {
+        User otherAdmin = new User();
+        otherAdmin.setId(99L);
+        ticket.setAssignedTo(otherAdmin);
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(BadRequestException.class,
+                () -> ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, 2L));
+    }
+
+    @Test
+    void should_keep_the_not_found_error_when_version_is_sent() {
+        when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> ticketService.assignAdmin(99L, 2L, 5L));
     }
 }

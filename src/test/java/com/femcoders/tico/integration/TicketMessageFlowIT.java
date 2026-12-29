@@ -268,7 +268,7 @@ class TicketMessageFlowIT {
         Long ticketId = objectMapper.readTree(
                 result.getResponse().getContentAsString()).get("id").asLong();
 
-        AssignAdminRequest assignDto = new AssignAdminRequest(admin.getId());
+        AssignAdminRequest assignDto = new AssignAdminRequest(admin.getId(), null);
         mockMvc.perform(patch("/api/tickets/{id}/assign-admin", ticketId)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
