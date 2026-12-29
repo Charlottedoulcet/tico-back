@@ -163,6 +163,36 @@ class PasswordLengthFlowIT {
                 .andExpect(jsonPath("$.errores.password").doesNotExist());
     }
 
+    @Test
+    void activate_withTooLongPasswordAndWrongCode_returnsPasswordErrorAndCountsNoFailedAttempt() throws Exception {
+        ActivationToken token = saveToken("wrong1@test.com", false, TokenType.ACTIVATION);
+
+        mockMvc.perform(post("/api/activation/activate")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new ActivationRequest("wrong1@test.com", "WRONG1", "a".repeat(73), "a".repeat(73)))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.password").value(Matchers.containsString("72")));
+
+        assertEquals(0, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
+    }
+
+    @Test
+    void confirmReset_withTooLongPasswordAndWrongCode_returnsPasswordErrorAndCountsNoFailedAttempt() throws Exception {
+        ActivationToken token = saveToken("wrong2@test.com", true, TokenType.RESET);
+
+        mockMvc.perform(post("/api/auth/password/confirm")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new ResetPasswordConfirmRequest("wrong2@test.com", "WRONG1", "a".repeat(73), "a".repeat(73)))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.password").value(Matchers.containsString("72")));
+
+        assertEquals(0, tokenRepository.findById(token.getId()).orElseThrow().getFailedAttempts());
+    }
+
     private ActivationToken saveToken(String email, boolean active, TokenType type) {
         User user = new User();
         user.setName("Test User");
