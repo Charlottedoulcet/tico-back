@@ -20,6 +20,8 @@ public interface LabelRepository extends JpaRepository<Label, Long> {
 
     public boolean existsByNameIgnoreCase(String name);
 
+    public boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
+
     public boolean existsByTicketsId(Long id);
 
     public List<Label> findByIsActiveTrue();

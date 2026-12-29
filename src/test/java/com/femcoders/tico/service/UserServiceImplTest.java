@@ -193,7 +193,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
     }
@@ -321,6 +321,35 @@ class UserServiceImplTest {
     }
 
     @Test
+    void createUser_whenEmailAlreadyUsed_throwsConflictAndSavesNothing() {
+        when(userRepository.existsByEmail("ana@tico.com")).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.createUser(createRequest));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(activationService, emailService);
+    }
+
+    @Test
+    void updateUser_whenEmailBelongsToAnotherUser_throwsConflictAndSavesNothing() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "otro@tico.com", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByEmailAndIdNot("otro@tico.com", 1L)).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userMapper, never()).updateEntity(any(), any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void toggleUserActive_whenDeactivatingOwnAccount_throwsBadRequestException() {
         User currentUser = new User();
         currentUser.setId(1L);
@@ -347,7 +376,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
     }
@@ -432,7 +461,7 @@ class UserServiceImplTest {
         User targetAdmin = admin(1L, false);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
         assertFalse(targetAdmin.getDeactivated());
@@ -445,7 +474,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
 
@@ -462,7 +491,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
         when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
@@ -479,7 +508,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
         when(userRepository.findByEmail("new@test.com")).thenReturn(Optional.of(newOwner));
@@ -552,7 +581,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(activeTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
@@ -585,7 +614,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(activeTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
@@ -631,6 +660,78 @@ class UserServiceImplTest {
 
         assertThrows(UsernameNotFoundException.class,
                 () -> userService.loadUserByUsername("noexiste@tico.com"));
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingActiveAdmin_locksAdminsBeforeCounting() {
+        User targetAdmin = admin(1L, true);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
+
+        assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
+
+        org.mockito.InOrder order = inOrder(userRepository);
+        order.verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        order.verify(userRepository).countActiveAdmins(UserRole.ADMIN);
+    }
+
+    @Test
+    void toggleUserActive_whenAdminAlreadyDeactivated_isNotBlockedByLastAdminRule() {
+        User targetAdmin = admin(1L, true);
+        targetAdmin.setDeactivated(true);
+        stubToggle(admin(2L, true), targetAdmin);
+
+        assertDoesNotThrow(() -> userService.toggleUserActive(1L, null));
+        verify(userRepository, never()).countActiveAdmins(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingLastActiveAdmin_locksAdminsBeforeCountingAndThrowsConflict() {
+        User targetAdmin = admin(1L, true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        org.mockito.InOrder order = inOrder(userRepository);
+        order.verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        order.verify(userRepository).countActiveAdmins(UserRole.ADMIN);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingAlreadyDeactivatedAdmin_succeedsWithoutCounting() {
+        User targetAdmin = admin(1L, true);
+        targetAdmin.setDeactivated(true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.save(targetAdmin)).thenReturn(targetAdmin);
+        when(userMapper.toResponseDTO(targetAdmin)).thenReturn(mockResponse);
+
+        assertDoesNotThrow(() -> userService.updateUser(1L, dto));
+        verify(userMapper).updateEntity(dto, targetAdmin);
+        verify(userRepository, never()).countActiveAdmins(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingOneOfTwoActiveAdmins_appliesNewRoles() {
+        User targetAdmin = admin(1L, true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.save(targetAdmin)).thenReturn(targetAdmin);
+        when(userMapper.toResponseDTO(targetAdmin)).thenReturn(mockResponse);
+
+        userService.updateUser(1L, dto);
+
+        verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        verify(userMapper).updateEntity(dto, targetAdmin);
+        verify(userRepository).save(targetAdmin);
     }
 
 }
