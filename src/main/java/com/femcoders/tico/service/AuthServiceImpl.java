@@ -52,7 +52,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BadCredentialsException("No autorizado: Debes estar logueado.");
         }
         String email = authentication.getPrincipal().toString();
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
     }
 
@@ -79,7 +79,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // Same empty answer for unknown, inactive and deactivated accounts: nothing is sent.
-        User user = userRepository.findByEmail(email).orElse(null);
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
             return;
         }

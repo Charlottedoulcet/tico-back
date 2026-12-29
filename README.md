@@ -314,8 +314,12 @@ ADMIN_PASSWORD=una_contraseña_segura
 Las tablas se crean automáticamente al iniciar: Flyway aplica las migraciones de
 `src/main/resources/db/migration/` y Hibernate solo valida que las entidades coincidan con
 el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de esquema futuros, añade una
-nueva migración con el siguiente número (`V8__...sql`) en vez de dejar que Hibernate lo haga
+nueva migración con el siguiente número (`V9__...sql`) en vez de dejar que Hibernate lo haga
 automáticamente.
+
+`V8` hace que el email sea único sin distinguir mayúsculas (solo PostgreSQL). Si ya hay dos
+emails que solo difieren en mayúsculas, el arranque falla con `V8 stopped: ...` y los lista:
+no se modifica nada, hay que corregirlos a mano.
 
 `V6` añade reglas de integridad. Si los datos existentes ya rompen una, el arranque falla con
 un mensaje `V6 stopped: ...` que indica las filas afectadas: no se borra nada, hay que
@@ -329,7 +333,7 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 ./mvnw test
 ```
 
-`PostgresMigrationIT` y `PostgresV6MigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
+`PostgresMigrationIT`, `PostgresV6MigrationIT` y `PostgresV8MigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
 
 ---
 
@@ -361,9 +365,12 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
 | `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 | `PostgresV6MigrationIT`    | Con Docker, actualiza una base de datos en V5 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
+| `PostgresV8MigrationIT`    | Con Docker, con dos emails que solo difieren en mayúsculas, `V8` falla nombrándolos y conserva las dos filas |
+| `UserEmailChangeFlowIT`    | Al cambiar el email de un usuario, sus sesiones abiertas dejan de valer (401), aunque el email antiguo se asigne a otra persona |
 
 ### Límite de intentos (rate limit)
 
+- **Emails de usuario**: no distinguen mayúsculas y se guardan en minúsculas. Cambiar el email de un usuario cierra sus sesiones abiertas.
 - **Login**: cada intento se cuenta antes de comprobar la contraseña (sin bloqueos durante la autenticación). Con 5 intentos del mismo email (sin distinguir mayúsculas) desde la misma IP (`request.getRemoteAddr()`) en 15 minutos, los siguientes se rechazan durante 15 minutos desde el 5.º; además, 20 intentos desde la misma IP (con cualquier email) bloquean esa IP 15 minutos. La respuesta es 429 con un mensaje en español, incluso si la contraseña es correcta. Un login correcto borra el contador del email+IP y devuelve su intento al contador de la IP. Un email de más de 254 caracteres, un cuerpo mal formado o de más de 8 KB recibe 401 y cuenta solo para el límite de la IP.
 - **Códigos**: un código incorrecto o caducado suma 1 a `failed_attempts`; desde 5 el código se rechaza con 429 y hay que pedir uno nuevo. El token se bloquea y se recarga con una fila bloqueada (`PESSIMISTIC_WRITE`) para que los intentos simultáneos no se pisen; un token que ya se ha usado deja de existir como código pendiente (404). Cualquiera que conozca el email puede agotar los intentos del código actual; la recuperación es pedir un código nuevo (sujeto al límite de 3 emails).
 - **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; el reenvío de activación tiene su propia cuota igual. Son la única fuente de 429 en esos endpoints y no dependen de la cuenta; son independientes de la cuota de emails.

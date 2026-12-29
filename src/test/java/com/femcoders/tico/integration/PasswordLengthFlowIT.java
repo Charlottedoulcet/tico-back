@@ -103,7 +103,7 @@ class PasswordLengthFlowIT {
         ActivationToken reloaded = tokenRepository.findById(token.getId()).orElseThrow();
         assertFalse(reloaded.isUsed());
         assertEquals(0, reloaded.getFailedAttempts());
-        assertFalse(userRepository.findByEmail("keep@test.com").orElseThrow().getIsActive());
+        assertFalse(userRepository.findByEmailIgnoreCase("keep@test.com").orElseThrow().getIsActive());
     }
 
     @Test

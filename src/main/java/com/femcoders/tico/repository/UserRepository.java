@@ -17,11 +17,11 @@ import com.femcoders.tico.enums.UserRole;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    public Optional<User> findByEmail(String email);
+    // lower() on both sides so the lookup uses the unique index on lower(email) (V8).
+    @Query("select u from User u where lower(u.email) = lower(:email)")
+    public Optional<User> findByEmailIgnoreCase(@Param("email") String email);
 
-    public boolean existsByEmail(String email);
-
-    public boolean existsByEmailAndIdNot(String email, Long id);
+    public boolean existsByEmailIgnoreCase(String email);
 
     public List<User> findByRolesContaining(UserRole role);
 

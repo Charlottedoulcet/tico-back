@@ -1,6 +1,7 @@
 package com.femcoders.tico.service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -57,10 +58,11 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public UserResponse createUser(AdminCreateUserRequest userDto) {
         requireRoles(userDto.roles());
-        if (userRepository.existsByEmail(userDto.email())) {
+        if (userRepository.existsByEmailIgnoreCase(normalizeEmail(userDto.email()))) {
             throw new ConflictException("Ya existe un usuario con ese email.");
         }
         User user = userMapper.toEntity(userDto);
+        user.setEmail(normalizeEmail(userDto.email()));
         user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
         User savedUser = userRepository.save(user);
 
@@ -107,7 +109,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailIgnoreCase(email)
                 .map(UserDetail::new)
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado: " + email));
     }
@@ -145,7 +147,9 @@ public class UserServiceImpl implements UserService {
             throw new ConflictException("No puedes degradar al único administrador activo del sistema");
         }
 
-        if (userRepository.existsByEmailAndIdNot(dto.email(), id)) {
+        String email = normalizeEmail(dto.email());
+        boolean emailChanged = !email.equalsIgnoreCase(target.getEmail());
+        if (emailChanged && userRepository.existsByEmailIgnoreCase(email)) {
             throw new ConflictException("Ya existe un usuario con ese email.");
         }
 
@@ -157,7 +161,17 @@ public class UserServiceImpl implements UserService {
         }
 
         userMapper.updateEntity(dto, target);
-        return userMapper.toResponseDTO(userRepository.save(target));
+        target.setEmail(email);
+        UserResponse response = userMapper.toResponseDTO(userRepository.save(target));
+        if (emailChanged) {
+            // Ends the sessions opened with the old email, which may later be given to someone else.
+            userRepository.incrementSessionVersion(id);
+        }
+        return response;
+    }
+
+    private static String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     // Locks the active admin rows first, so concurrent requests are counted one after another.
@@ -201,7 +215,7 @@ public class UserServiceImpl implements UserService {
                         throw new ConflictException(
                                 "El administrador tiene tickets activos. Proporciona un email para reasignarlos.");
                     }
-                    User newOwner = userRepository.findByEmail(reassignEmail)
+                    User newOwner = userRepository.findByEmailIgnoreCase(reassignEmail)
                             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
                     if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
                             || !newOwner.getRoles().contains(UserRole.ADMIN)) {
@@ -220,7 +234,7 @@ public class UserServiceImpl implements UserService {
                 }
             } else {
                 if (reassignEmail != null && !reassignEmail.isBlank()) {
-                    User newOwner = userRepository.findByEmail(reassignEmail)
+                    User newOwner = userRepository.findByEmailIgnoreCase(reassignEmail)
                             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
                     if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
                             || !newOwner.getRoles().contains(UserRole.EMPLOYEE)) {

@@ -14,7 +14,10 @@ import com.femcoders.tico.enums.TokenType;
 
 public interface ActivationTokenRepository extends JpaRepository<ActivationToken, Long> {
 
-  Optional<ActivationToken> findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(String email, TokenType type);
+  @Query("select t from ActivationToken t where lower(t.user.email) = lower(:email) and t.type = :type "
+      + "and t.used = false order by t.createdAt desc limit 1")
+  Optional<ActivationToken> findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
+      @Param("email") String email, @Param("type") TokenType type);
 
   @Modifying
   @Transactional

@@ -149,7 +149,7 @@ class ActivationServiceImplTest {
 
     @Test
     void resendCode_whenUserNotFound_doesNothingAndDoesNotThrow() {
-        when(userRepository.findByEmail("noexiste@tico.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@tico.com")).thenReturn(Optional.empty());
 
         assertDoesNotThrow(() -> activationService.resendCode("noexiste@tico.com"));
 
@@ -160,7 +160,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenAccountAlreadyActive_doesNothingAndDoesNotThrow() {
         user.setIsActive(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
@@ -171,7 +171,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenAccountInactive_invalidatesOldTokensAndSendsEmail() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");
 
@@ -185,7 +185,7 @@ class ActivationServiceImplTest {
     void resendCode_whenUserDeactivated_doesNothingAndDoesNotThrow(boolean wasActivated) {
         user.setIsActive(wasActivated);
         user.setDeactivated(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
@@ -312,7 +312,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenEmailAllowanceExhausted_returnsSilentlyAndCreatesNothing() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
@@ -328,7 +328,7 @@ class ActivationServiceImplTest {
 
         assertThrows(RateLimitException.class, () -> activationService.resendCode("Ghost@Tico.com"));
 
-        verify(userRepository, never()).findByEmail(any());
+        verify(userRepository, never()).findByEmailIgnoreCase(any());
         verify(rateLimiterService, never()).tryConsume("ghost@tico.com");
         verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
@@ -336,7 +336,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_whenWithinLimit_sendsEmailAndNewTokenStartsWithZeroFailures() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
         activationService.resendCode("ana@tico.com");
 
@@ -361,7 +361,7 @@ class ActivationServiceImplTest {
     @Test
     void resendCode_emailsThePlainCodeAndSavesOnlyItsHash() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
 
         activationService.resendCode("ana@tico.com");
@@ -403,7 +403,7 @@ class ActivationServiceImplTest {
         try {
             user.setId(31L);
             when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
-            when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+            when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
             IllegalStateException failure = new IllegalStateException("SMTP caído para ana@tico.com");
             doThrow(failure).when(emailService).sendActivationEmail(anyString(), anyString(), anyString());
 

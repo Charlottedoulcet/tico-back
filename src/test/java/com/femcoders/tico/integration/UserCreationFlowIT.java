@@ -67,7 +67,7 @@ class UserCreationFlowIT {
                 .andExpect(jsonPath("$.email").value("ana.garcia@empresa.com"))
                 .andExpect(jsonPath("$.isActive").value(false));
 
-        User saved = userRepository.findByEmail("ana.garcia@empresa.com").orElseThrow();
+        User saved = userRepository.findByEmailIgnoreCase("ana.garcia@empresa.com").orElseThrow();
         assertFalse(saved.getIsActive());
         assertTrue(saved.getRoles().contains(UserRole.EMPLOYEE));
 
@@ -108,7 +108,7 @@ class UserCreationFlowIT {
                 .content(objectMapper.writeValueAsString(new com.femcoders.tico.dto.request.ActivationRequest(
                         "lucia@empresa.com", plain, "newPassword1", "newPassword1"))))
                 .andExpect(status().isOk());
-        assertTrue(userRepository.findByEmail("lucia@empresa.com").orElseThrow().getIsActive());
+        assertTrue(userRepository.findByEmailIgnoreCase("lucia@empresa.com").orElseThrow().getIsActive());
     }
 
     @Test

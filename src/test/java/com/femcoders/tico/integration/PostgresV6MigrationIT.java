@@ -53,7 +53,7 @@ class PostgresV6MigrationIT {
     void should_upgrade_a_v5_database_and_keep_every_row() throws SQLException {
         flyway("latest").migrate();
 
-        assertEquals("7", flyway("latest").info().current().getVersion().getVersion());
+        assertEquals("8", flyway("latest").info().current().getVersion().getVersion());
         assertEquals(3, count("users"));
         assertEquals(3, count("user_roles"));
         assertEquals(1, count("labels"));

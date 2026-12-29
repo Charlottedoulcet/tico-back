@@ -35,7 +35,7 @@ class AdminInitializerIT {
 
     @Test
     void should_create_admin_at_startup_and_allow_login() throws Exception {
-        User admin = userRepository.findByEmail("first-admin@tico.com").orElseThrow();
+        User admin = userRepository.findByEmailIgnoreCase("first-admin@tico.com").orElseThrow();
 
         assertEquals("First Admin", admin.getName());
         assertTrue(admin.getRoles().contains(UserRole.ADMIN));

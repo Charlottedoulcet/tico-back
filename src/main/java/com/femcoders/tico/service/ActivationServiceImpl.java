@@ -85,7 +85,7 @@ public class ActivationServiceImpl implements ActivationService {
     }
 
     // Same empty answer for unknown, deactivated and already active accounts: nothing is sent.
-    User user = userRepository.findByEmail(email).orElse(null);
+    User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
     if (user == null || Boolean.TRUE.equals(user.getDeactivated()) || Boolean.TRUE.equals(user.getIsActive())) {
       return;
     }
