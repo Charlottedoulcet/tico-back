@@ -16,6 +16,8 @@ import lombok.extern.slf4j.Slf4j;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
+import com.femcoders.tico.service.event.ActivationEmailEvent;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
 import com.femcoders.tico.service.event.TicketCreatedEvent;
 import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.utils.EmailMaskingUtils;
@@ -66,6 +68,28 @@ public class EmailService {
             }
         } catch (Exception ex) {
             log.error("Error enviando email tipo {} del ticket {}: {}", event.type(), event.ticketId(),
+                    EmailMaskingUtils.describeCause(ex, event.toEmail()));
+        }
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onActivationEmail(ActivationEmailEvent event) {
+        try {
+            sendActivationEmail(event.toEmail(), event.userName(), event.code());
+        } catch (Exception ex) {
+            log.error("Error enviando email de activación al usuario {}: {}", event.userId(),
+                    EmailMaskingUtils.describeCause(ex, event.toEmail()));
+        }
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onPasswordResetEmail(PasswordResetEmailEvent event) {
+        try {
+            sendResetEmail(event.toEmail(), event.userName(), event.code());
+        } catch (Exception ex) {
+            log.error("Error enviando email de reseteo de contraseña al usuario {}: {}", event.userId(),
                     EmailMaskingUtils.describeCause(ex, event.toEmail()));
         }
     }

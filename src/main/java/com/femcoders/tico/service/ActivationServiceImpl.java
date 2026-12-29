@@ -3,6 +3,7 @@ package com.femcoders.tico.service;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import com.femcoders.tico.dto.request.ActivationRequest;
 import com.femcoders.tico.entity.ActivationToken;
@@ -21,9 +21,8 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
-import com.femcoders.tico.utils.EmailMaskingUtils;
+import com.femcoders.tico.service.event.ActivationEmailEvent;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ActivationServiceImpl implements ActivationService {
@@ -34,7 +33,7 @@ public class ActivationServiceImpl implements ActivationService {
   private final ActivationTokenRepository tokenRepository;
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
-  private final EmailService emailService;
+  private final ApplicationEventPublisher eventPublisher;
   private final RateLimiterService rateLimiterService;
   private final EntityManager entityManager;
 
@@ -96,13 +95,8 @@ public class ActivationServiceImpl implements ActivationService {
 
     tokenRepository.invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);
     String code = generateCodeAndSaveToken(user, TokenType.ACTIVATION);
-    try {
-      emailService.sendActivationEmail(user.getEmail(), user.getName(), code);
-    } catch (RuntimeException e) {
-      log.error("Failed to resend activation email to user {}: {}", user.getId(),
-          EmailMaskingUtils.describeCause(e, user.getEmail()));
-      throw e;
-    }
+    // Sent after commit and off this thread (see EmailService), so a mail failure cannot undo the token.
+    eventPublisher.publishEvent(new ActivationEmailEvent(user.getId(), user.getEmail(), user.getName(), code));
   }
 
   @Override

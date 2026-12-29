@@ -348,7 +348,7 @@ class ActivationServiceImplTest {
         org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
         verify(tokenRepository).save(captor.capture());
         assertEquals(0, captor.getValue().getFailedAttempts());
-        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), anyString());
+        verify(eventPublisher).publishEvent(any(ActivationEmailEvent.class));
     }
 
     @Test
