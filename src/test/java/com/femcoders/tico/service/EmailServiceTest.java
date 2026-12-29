@@ -8,9 +8,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
 import jakarta.mail.Session;
@@ -24,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -180,7 +188,7 @@ class EmailServiceTest {
             when(tmpl.wrap(anyString())).thenAnswer(inv -> inv.getArgument(0));
             when(tmpl.cta(anyString())).thenReturn("<a>Ir a TICO</a>");
 
-            emailService.sendTicketClosedEmail("user@test.com", "Ana", "[TICO-5] Problema VPN");
+            emailService.sendTicketClosedEmail("user@test.com", "Ana", "[TICO-5] Problema VPN", null);
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -327,6 +335,57 @@ class EmailServiceTest {
             assertThat(captor.getValue().getSubject()).isEqualTo(EMAIL_SUBJECT);
         }
 
+        private List<String> sendClosedAndCaptureBodies(String... messages) {
+            stubForSend();
+            when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
+            for (String m : messages) {
+                emailService.onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, m));
+            }
+            ArgumentCaptor<String> bodies = ArgumentCaptor.forClass(String.class);
+            verify(tmpl, times(messages.length)).wrap(bodies.capture());
+            return bodies.getAllValues();
+        }
+
+        @Test
+        void should_include_closing_message_in_closed_email() {
+            String body = sendClosedAndCaptureBodies("Ticket resuelto").get(0);
+
+            assertThat(body).contains("Ticket resuelto");
+            assertThat(body).contains("Ticket:");
+        }
+
+        @Test
+        void should_escape_html_in_closing_message_of_closed_email() {
+            String body = sendClosedAndCaptureBodies("<b>hola</b> & <script>x</script>").get(0);
+
+            assertThat(body).contains("&lt;b&gt;hola&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;");
+            assertThat(body).doesNotContain("<script>");
+            assertThat(body).doesNotContain("<b>hola</b>");
+        }
+
+        @Test
+        void should_escape_quotes_and_accept_newline_in_closing_message() {
+            String body = sendClosedAndCaptureBodies("Linea 1\nDijo \"ok\"").get(0);
+
+            assertThat(body).contains("&quot;ok&quot;");
+            assertThat(body).doesNotContain("\"ok\"");
+        }
+
+        @Test
+        void should_not_add_message_block_when_closing_message_is_null_empty_or_blank() {
+            List<String> bodies = sendClosedAndCaptureBodies(null, "", "   ");
+
+            assertThat(bodies).allSatisfy(b -> {
+                assertThat(b).doesNotContain("&ldquo;");
+                assertThat(b).contains("Hola <strong>Ana</strong>");
+                assertThat(b).contains("Tu ticket ha sido cerrado.");
+                assertThat(b).contains("Si necesitas reabrir el ticket");
+                assertThat(b).contains("<a>Ir a TICO</a>");
+            });
+            assertThat(bodies.get(1)).isEqualTo(bodies.get(0));
+            assertThat(bodies.get(2)).isEqualTo(bodies.get(0));
+        }
+
         @Test
         void unknownType_doesNotThrowAndDoesNotSendEmail() {
             assertThatNoException().isThrownBy(
@@ -341,6 +400,27 @@ class EmailServiceTest {
             assertThatNoException().isThrownBy(
                     () -> emailService
                             .onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null)));
+        }
+
+        @Test
+        void should_log_error_and_not_throw_when_sending_closed_email_fails() {
+            stubForSend();
+            doThrow(new RuntimeException("smtp down")).when(mailSender).send(any(MimeMessage.class));
+            Logger logger = (Logger) LoggerFactory.getLogger(EmailService.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                assertThatNoException().isThrownBy(() -> emailService.onTicketEmail(
+                        new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "Resuelto")));
+            } finally {
+                logger.detachAppender(appender);
+            }
+
+            assertThat(appender.list).anySatisfy(e -> {
+                assertThat(e.getLevel()).isEqualTo(Level.ERROR);
+                assertThat(e.getFormattedMessage()).contains("CLOSED").contains("smtp down");
+            });
         }
     }
 }

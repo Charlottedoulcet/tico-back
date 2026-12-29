@@ -316,13 +316,16 @@ public class TicketServiceImpl implements TicketService {
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
                 boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
 
+                // AC2: a closing without a message sends null, even if the ticket keeps a message from an
+                // earlier closing. When a message is given, the stored value is the one sent.
+                boolean hasNewMessage = closingMessage != null && !closingMessage.isBlank();
                 if (!creatorIsAdmin) {
                         eventPublisher.publishEvent(new TicketEmailEvent(
                                         "CLOSED",
                                         ticket.getCreatedBy().getEmail(),
                                         ticket.getCreatedBy().getName(),
                                         ticket.getEmailSubject(),
-                                        null));
+                                        hasNewMessage ? ticket.getClosingMessage() : null));
                 }
                 if (creatorDiffFromCurrent) {
                         notificationService.create(
