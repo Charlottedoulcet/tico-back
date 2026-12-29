@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
@@ -12,11 +13,11 @@ public interface TicketService {
 
     public TicketResponse createTicket(TicketCreateRequest dto);
 
-    public Page<TicketResponse> getAllTickets(Pageable pageable);
+    public Page<TicketResponse> getAllTickets(TicketFilterRequest filter, Pageable pageable);
 
-    public Page<TicketResponse> getTicketsByUser(Pageable pageable);
+    public Page<TicketResponse> getTicketsByUser(TicketFilterRequest filter, Pageable pageable);
 
-    public Page<TicketResponse> getTicketsByAdmin(Pageable pageable);
+    public Page<TicketResponse> getTicketsByAdmin(TicketFilterRequest filter, Pageable pageable);
 
     public TicketResponse assignAdmin(Long ticketId, Long adminId, Long version);
 

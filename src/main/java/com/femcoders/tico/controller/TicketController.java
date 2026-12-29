@@ -24,7 +24,10 @@ import com.femcoders.tico.dto.request.ChangePriorityRequest;
 import com.femcoders.tico.dto.request.ChangeStatusRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
+import com.femcoders.tico.enums.TicketPriority;
+import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.service.TicketService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,23 +48,50 @@ public class TicketController {
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
+    @Operation(summary = "List all tickets, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<TicketResponse>> getAllTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getAllTickets(pageable));
+        return ResponseEntity.ok(ticketsService.getAllTickets(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
+    @Operation(summary = "List the tickets created by the caller, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping("/my-tickets")
     public ResponseEntity<Page<TicketResponse>> getMyTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getTicketsByUser(pageable));
+        return ResponseEntity.ok(ticketsService.getTicketsByUser(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
+    @Operation(summary = "List the tickets assigned to the caller, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping("/assigned")
     public ResponseEntity<Page<TicketResponse>> getAssignedTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getTicketsByAdmin(pageable));
+        return ResponseEntity.ok(ticketsService.getTicketsByAdmin(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
     @Operation(summary = "Assign an admin to a ticket")
