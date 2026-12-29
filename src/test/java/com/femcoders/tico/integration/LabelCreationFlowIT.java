@@ -59,7 +59,7 @@ class LabelCreationFlowIT {
                 .andExpect(jsonPath("$.color").value("#FF5733"))
                 .andExpect(jsonPath("$.active").value(true));
 
-        Optional<Label> saved = labelRepository.findByNameContainingIgnoreCase("Urgente").stream().findFirst();
+        Optional<Label> saved = labelRepository.findByNameContainingIgnoreCase("Urgente", org.springframework.data.domain.Pageable.unpaged()).stream().findFirst();
         assertTrue(saved.isPresent());
         assertEquals("#FF5733", saved.get().getColor());
         assertTrue(saved.get().getIsActive());
@@ -125,7 +125,7 @@ class LabelCreationFlowIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.mensaje").value("Ya existe una etiqueta con ese nombre."));
 
-        assertEquals(1, labelRepository.findByNameContainingIgnoreCase("Duplicado").size());
+        assertEquals(1, labelRepository.findByNameContainingIgnoreCase("Duplicado", org.springframework.data.domain.Pageable.unpaged()).getTotalElements());
     }
 
     private User saveUser(String email, UserRole role) {

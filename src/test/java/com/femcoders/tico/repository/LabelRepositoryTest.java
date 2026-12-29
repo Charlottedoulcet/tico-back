@@ -79,7 +79,7 @@ class LabelRepositoryTest {
     @Test
     void findByNameContainingIgnoreCase_ShouldReturnMatchingLabels() {
 
-        List<Label> result = labelRepository.findByNameContainingIgnoreCase("soft");
+        List<Label> result = labelRepository.findByNameContainingIgnoreCase("soft", PageRequest.of(0, 20)).getContent();
 
         assertEquals(1, result.size());
         assertEquals("Software", result.get(0).getName());
