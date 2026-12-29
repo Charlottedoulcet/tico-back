@@ -95,7 +95,7 @@ public class AuthServiceImpl implements AuthService {
         String code = generateCode();
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(TokenType.RESET);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         tokenRepository.save(token);
@@ -127,7 +127,7 @@ public class AuthServiceImpl implements AuthService {
                     "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
         }
 
-        if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+        if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !passwordEncoder.matches(dto.code(), token.getCode())) {
             token.setFailedAttempts(token.getFailedAttempts() + 1);
             tokenRepository.save(token);
             throw new BadRequestException("Los datos de confirmación no son válidos");

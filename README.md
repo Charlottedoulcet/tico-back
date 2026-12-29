@@ -314,7 +314,7 @@ ADMIN_PASSWORD=una_contraseña_segura
 Las tablas se crean automáticamente al iniciar: Flyway aplica las migraciones de
 `src/main/resources/db/migration/` y Hibernate solo valida que las entidades coincidan con
 el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de esquema futuros, añade una
-nueva migración con el siguiente número (`V7__...sql`) en vez de dejar que Hibernate lo haga
+nueva migración con el siguiente número (`V8__...sql`) en vez de dejar que Hibernate lo haga
 automáticamente.
 
 `V6` añade reglas de integridad. Si los datos existentes ya rompen una, el arranque falla con
@@ -445,7 +445,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | -------------- | --------- | -------------------------------------------------------------------- |
 | id             | BIGINT PK | Auto-generado                                                        |
 | user_id        | BIGINT FK | → users                                                              |
-| code           | VARCHAR(6)| Código enviado por email                                             |
+| code           | VARCHAR(100)| Hash BCrypt del código (el código en claro solo se envía por email) |
 | type           | VARCHAR   | ACTIVATION o RESET                                                   |
 | expires_at     | TIMESTAMP | Caduca a los 30 minutos                                              |
 | used           | BOOLEAN   | `true` cuando se usa o se invalida                                   |

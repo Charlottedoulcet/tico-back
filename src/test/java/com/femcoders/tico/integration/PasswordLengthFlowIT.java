@@ -203,7 +203,7 @@ class PasswordLengthFlowIT {
 
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode("ABC123");
+        token.setCode(passwordEncoder.encode("ABC123"));
         token.setType(type);
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(30));

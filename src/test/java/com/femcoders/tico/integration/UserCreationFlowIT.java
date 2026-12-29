@@ -26,7 +26,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+// application.properties fixes the PostgreSQL dialect, whose row lock syntax H2 does not know.
+@SpringBootTest(properties = "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect")
 @AutoConfigureMockMvc
 @Transactional
 @ActiveProfiles("test")
@@ -42,6 +43,8 @@ class UserCreationFlowIT {
     private JwtTokenService jwtTokenService;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @MockitoBean
     private EmailService emailService;
@@ -73,6 +76,39 @@ class UserCreationFlowIT {
                         "ana.garcia@empresa.com", TokenType.ACTIVATION)
                 .isPresent();
         assertTrue(hasActivationToken);
+    }
+
+    @Test
+    void createUser_emailsAPlainCodeThatIsStoredHashedAndActivatesTheAccount() throws Exception {
+        User admin = saveUser("admin5@test.com", UserRole.ADMIN);
+        String token = jwtTokenService.createToken(
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
+
+        mockMvc.perform(post("/api/users")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new AdminCreateUserRequest(
+                        "Lucía Pérez", "lucia@empresa.com", Set.of(UserRole.EMPLOYEE)))))
+                .andExpect(status().isCreated());
+
+        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService).sendActivationEmail(
+                org.mockito.ArgumentMatchers.eq("lucia@empresa.com"), org.mockito.ArgumentMatchers.anyString(), sent.capture());
+        String plain = sent.getValue();
+        assertEquals(6, plain.length());
+
+        java.util.List<String> stored = jdbcTemplate.queryForList(
+                "select code from activation_tokens where type = 'ACTIVATION'", String.class);
+        assertFalse(stored.isEmpty());
+        assertFalse(stored.contains(plain));
+
+        mockMvc.perform(post("/api/activation/activate")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new com.femcoders.tico.dto.request.ActivationRequest(
+                        "lucia@empresa.com", plain, "newPassword1", "newPassword1"))))
+                .andExpect(status().isOk());
+        assertTrue(userRepository.findByEmail("lucia@empresa.com").orElseThrow().getIsActive());
     }
 
     @Test

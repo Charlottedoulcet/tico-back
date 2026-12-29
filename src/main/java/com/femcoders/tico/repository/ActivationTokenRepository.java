@@ -1,7 +1,6 @@
 package com.femcoders.tico.repository;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,7 +16,10 @@ public interface ActivationTokenRepository extends JpaRepository<ActivationToken
 
   Optional<ActivationToken> findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(String email, TokenType type);
 
-  List<ActivationToken> findAllByUsedTrueOrExpiresAtBefore(LocalDateTime now);
+  @Modifying
+  @Transactional
+  @Query("DELETE FROM ActivationToken t WHERE t.used = true OR t.expiresAt < :now")
+  int deleteUsedOrExpired(@Param("now") LocalDateTime now);
 
   @Modifying
   @Transactional

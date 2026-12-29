@@ -116,18 +116,22 @@ class ActivationTokenRepositoryTest {
 
 
     @Test
-    void findAllExpiredOrUsed_returnsOnlyExpiredAndUsedTokens() {
-        ActivationToken usedToken    = buildToken(user, "USED11", TokenType.ACTIVATION, true,  LocalDateTime.now().plusMinutes(20)); // ya usado
-        ActivationToken expiredToken = buildToken(user, "EXPIR1", TokenType.ACTIVATION, false, LocalDateTime.now().minusMinutes(1)); // expirado
-        ActivationToken validToken   = buildToken(user, "VALID1", TokenType.RESET,      false, LocalDateTime.now().plusMinutes(20)); // todavía válido
+    void deleteUsedOrExpired_deletesUsedAndExpiredRowsAndKeepsPendingOnes() {
+        ActivationToken usedToken    = buildToken(user, "USED11", TokenType.ACTIVATION, true,  LocalDateTime.now().plusMinutes(20));
+        ActivationToken expiredToken = buildToken(user, "EXPIR1", TokenType.ACTIVATION, false, LocalDateTime.now().minusMinutes(1));
+        ActivationToken validToken   = buildToken(user, "VALID1", TokenType.RESET,      false, LocalDateTime.now().plusMinutes(20));
         em.persist(usedToken);
         em.persist(expiredToken);
         em.persist(validToken);
         em.flush();
 
-        List<ActivationToken> result = tokenRepository.findAllByUsedTrueOrExpiresAtBefore(LocalDateTime.now());
+        int deleted = tokenRepository.deleteUsedOrExpired(LocalDateTime.now());
+        em.clear();
 
-        assertEquals(2, result.size());
+        assertEquals(2, deleted);
+        assertNull(em.find(ActivationToken.class, usedToken.getId()));
+        assertNull(em.find(ActivationToken.class, expiredToken.getId()));
+        assertNotNull(em.find(ActivationToken.class, validToken.getId()));
     }
 
     @Test
@@ -184,15 +188,6 @@ class ActivationTokenRepositoryTest {
 
     private static final String MIGRATION_DB = "jdbc:h2:mem:migration_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
 
-    private org.flywaydb.core.Flyway flyway(String target) {
-        return org.flywaydb.core.Flyway.configure()
-                .dataSource(MIGRATION_DB, "sa", "")
-                .locations("classpath:db/migration")
-                .cleanDisabled(false)
-                .target(target)
-                .load();
-    }
-
     private ActivationToken buildToken(User owner, String code, TokenType type, boolean used, LocalDateTime expiresAt) {
         ActivationToken token = new ActivationToken();
         token.setUser(owner);
@@ -201,5 +196,14 @@ class ActivationTokenRepositoryTest {
         token.setUsed(used);
         token.setExpiresAt(expiresAt);
         return token;
+    }
+
+    private org.flywaydb.core.Flyway flyway(String target) {
+        return org.flywaydb.core.Flyway.configure()
+                .dataSource(MIGRATION_DB, "sa", "")
+                .locations("classpath:db/migration")
+                .cleanDisabled(false)
+                .target(target)
+                .load();
     }
 }

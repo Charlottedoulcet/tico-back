@@ -68,6 +68,7 @@ class AuthServiceImplTest {
         mockUser.setPasswordHash("hashedPassword");
 
         SecurityContextHolder.setContext(securityContext);
+        lenient().when(passwordEncoder.matches("ABC123", "hash_ABC123")).thenReturn(true);
         lenient().when(rateLimiterService.tryConsume(startsWith("reset-request "))).thenReturn(true);
     }
 
@@ -167,7 +168,7 @@ class AuthServiceImplTest {
         mockUser.setPasswordHash("oldHash");
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
@@ -186,7 +187,7 @@ class AuthServiceImplTest {
     void confirmReset_debeCambiarContrasena_cuandoDatosCorrectos() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -209,7 +210,7 @@ class AuthServiceImplTest {
     void confirmReset_debeLanzarExcepcion_cuandoCodigoIncorrecto() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -226,7 +227,7 @@ class AuthServiceImplTest {
     void confirmReset_debeLanzarExcepcion_cuandoTokenExpirado() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().minusMinutes(10));
 
@@ -243,7 +244,7 @@ class AuthServiceImplTest {
     void confirmReset_debeLanzarExcepcion_cuandoContrasenasNoCoinciden() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -261,7 +262,7 @@ class AuthServiceImplTest {
     private ActivationToken resetToken(int failedAttempts) {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         token.setFailedAttempts(failedAttempts);
@@ -356,6 +357,34 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void requestReset_emailsThePlainCodeAndSavesOnlyItsHash() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+
+        authService.requestReset("ana@test.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> saved = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(tokenRepository).save(saved.capture());
+        verify(emailService).sendResetEmail(eq("ana@test.com"), eq("Ana García"), sent.capture());
+        assertEquals(6, sent.getValue().length());
+        assertEquals("hash_" + sent.getValue(), saved.getValue().getCode());
+    }
+
+    @Test
+    void confirmReset_whenTokenUsedOrExpired_doesNotCheckTheCode() {
+        ActivationToken token = resetToken(0);
+        token.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
     void requestReset_debeLimitarAntesDeBuscarUsuario_conCuotaPropia() {
         when(rateLimiterService.tryConsume("reset-request ghost@test.com")).thenReturn(false);
 
@@ -371,6 +400,7 @@ class AuthServiceImplTest {
         resetToken(5);
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
         when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
 
         assertThrows(RateLimitException.class, () -> authService
@@ -383,11 +413,14 @@ class AuthServiceImplTest {
         verify(tokenRepository).save(captor.capture());
         ActivationToken fresh = captor.getValue();
         assertEquals(0, fresh.getFailedAttempts());
+        org.mockito.ArgumentCaptor<String> sentCode = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendResetEmail(eq("ana@test.com"), eq("Ana García"), sentCode.capture());
+        when(passwordEncoder.matches(sentCode.getValue(), fresh.getCode())).thenReturn(true);
         when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
                 .thenReturn(Optional.of(fresh));
 
         authService.confirmReset(
-                new ResetPasswordConfirmRequest("ana@test.com", fresh.getCode(), "nuevaPass123", "nuevaPass123"));
+                new ResetPasswordConfirmRequest("ana@test.com", sentCode.getValue(), "nuevaPass123", "nuevaPass123"));
 
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
         assertTrue(fresh.isUsed());
