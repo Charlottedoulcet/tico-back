@@ -3,11 +3,13 @@ package com.femcoders.tico.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.AssignAdminRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.repository.TicketMessageRepository;
+import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
@@ -51,6 +53,8 @@ class TicketMessageFlowIT {
     private UserRepository userRepository;
     @Autowired
     private TicketRepository ticketRepository;
+    @Autowired
+    private LabelRepository labelRepository;
     @Autowired
     private TicketMessageRepository ticketMessageRepository;
     @Autowired
@@ -307,7 +311,7 @@ class TicketMessageFlowIT {
                 "Problema con la VPN corporativa",
                 "No puedo conectarme a la VPN desde casa desde ayer.",
                 TicketPriority.HIGH,
-                List.of());
+                List.of(saveActiveLabel().getId()));
 
         MvcResult result = mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + employeeToken)
@@ -337,5 +341,13 @@ class TicketMessageFlowIT {
         user.setIsActive(true);
         user.getRoles().add(role);
         return userRepository.save(user);
+    }
+
+    private Label saveActiveLabel() {
+        Label label = new Label();
+        label.setName("Soporte");
+        label.setColor("#112233");
+        label.setIsActive(true);
+        return labelRepository.save(label);
     }
 }

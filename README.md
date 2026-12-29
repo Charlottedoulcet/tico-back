@@ -522,7 +522,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                             | Acceso      | Descripción                            |
 | ------ | ------------------------------------ | ----------- | -------------------------------------- |
-| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket                  |
+| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket (`labelIds` obligatorio: al menos una etiqueta activa; 400 si alguna etiqueta no existe o está inactiva) |
 | GET    | `/api/tickets`                       | ADMIN       | Listar todos los tickets (paginado)    |
 | GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado)                 |
 | GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado |

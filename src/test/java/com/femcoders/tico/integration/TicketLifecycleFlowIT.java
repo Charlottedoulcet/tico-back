@@ -4,11 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.AssignAdminRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
@@ -47,6 +49,8 @@ class TicketLifecycleFlowIT {
     @Autowired
     private TicketRepository ticketRepository;
     @Autowired
+    private LabelRepository labelRepository;
+    @Autowired
     private JwtTokenService jwtTokenService;
     @Autowired
     private ObjectMapper objectMapper;
@@ -76,7 +80,7 @@ class TicketLifecycleFlowIT {
                 "El correo corporativo no funciona",
                 "Desde esta mañana no puedo acceder al correo de empresa.",
                 TicketPriority.HIGH,
-                List.of());
+                List.of(saveActiveLabel().getId()));
 
         MvcResult createResult = mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + employeeToken)
@@ -193,5 +197,13 @@ class TicketLifecycleFlowIT {
         user.setIsActive(true);
         user.getRoles().add(role);
         return userRepository.save(user);
+    }
+
+    private Label saveActiveLabel() {
+        Label label = new Label();
+        label.setName("Soporte");
+        label.setColor("#112233");
+        label.setIsActive(true);
+        return labelRepository.save(label);
     }
 }
