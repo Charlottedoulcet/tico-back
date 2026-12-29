@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.Date;
 
 import org.junit.jupiter.api.Test;
@@ -30,9 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.security.JwtTokenService;
 
 import jakarta.servlet.http.Cookie;
 
@@ -49,6 +54,10 @@ class CsrfProtectionIT {
     private MockMvc mockMvc;
     @Autowired
     private UserRepository userRepository;
+    @Autowired
+    private ActivationTokenRepository tokenRepository;
+    @Autowired
+    private JwtTokenService jwtTokenService;
     @Autowired
     private PasswordEncoder passwordEncoder;
     @Value("${JWT_SECRET}")
@@ -96,32 +105,44 @@ class CsrfProtectionIT {
     void should_not_require_proof_on_public_posts_when_a_valid_session_cookie_is_sent() throws Exception {
         saveUser("f9@test.com");
         String jwt = loginJwt("f9@test.com", "10.3.0.10");
+        User pending = saveUser("f9-pending@test.com");
+        pending.setIsActive(false);
+        ActivationToken token = new ActivationToken();
+        token.setUser(pending);
+        token.setCode(passwordEncoder.encode("ABC123"));
+        token.setType(TokenType.ACTIVATION);
+        token.setUsed(false);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
+        tokenRepository.save(token);
 
         mockMvc.perform(post("/api/auth/password/request").cookie(new Cookie(COOKIE, jwt))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"nobody@test.com\"}"))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/auth/password/confirm").cookie(new Cookie(COOKIE, jwt))
                 .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().is4xxClientError())
-                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+                .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/activation/resend").cookie(new Cookie(COOKIE, jwt))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"nobody@test.com\"}"))
-                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/activation/activate").cookie(new Cookie(COOKIE, jwt))
-                .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"f9-pending@test.com\",\"code\":\"ABC123\","
+                        + "\"password\":\"newPassword1\",\"confirmPassword\":\"newPassword1\"}"))
+                .andExpect(status().isOk());
+        assertThat(userRepository.findByEmailIgnoreCase("f9-pending@test.com").orElseThrow().getIsActive()).isTrue();
     }
 
     @Test
     void should_give_no_access_with_old_proof_when_cookie_is_expired() throws Exception {
         User user = saveUser("f10@test.com");
-        String jwt = loginJwt("f10@test.com", "10.3.0.11");
-        String proof = proof(jwt);
         String expired = JWT.create().withSubject(user.getEmail()).withClaim("userId", user.getId())
                 .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
                 .withClaim("sv", user.getSessionVersion())
                 .withExpiresAt(new Date(System.currentTimeMillis() - 60000))
                 .sign(Algorithm.HMAC256(jwtSecret));
+        // The proof that matches the expired cookie itself, so only the expiry can be the reason for the refusal.
+        String proof = jwtTokenService.csrfToken(expired);
+        assertThat(jwtTokenService.isValidCsrfToken(expired, proof)).isTrue();
 
         int code = mockMvc.perform(put("/api/notifications/read-all").cookie(new Cookie(COOKIE, expired))
                 .header(HEADER, proof)).andReturn().getResponse().getStatus();
