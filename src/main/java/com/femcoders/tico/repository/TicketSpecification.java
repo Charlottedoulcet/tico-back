@@ -4,12 +4,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.entity.Ticket;
+import com.femcoders.tico.enums.TicketPriority;
+import com.femcoders.tico.enums.TicketStatus;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaBuilder.SimpleCase;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -36,8 +44,11 @@ public final class TicketSpecification {
                 return cb.conjunction();
             }
             List<Predicate> predicates = new ArrayList<>();
-            if (filter.status() != null) {
-                predicates.add(cb.equal(root.get("status"), filter.status()));
+            if (filter.status() != null && !filter.status().isEmpty()) {
+                predicates.add(root.get("status").in(filter.status()));
+            }
+            if (Boolean.TRUE.equals(filter.unassigned())) {
+                predicates.add(cb.isNull(root.get("assignedTo")));
             }
             if (filter.priority() != null) {
                 predicates.add(cb.equal(root.get("priority"), filter.priority()));
@@ -59,6 +70,46 @@ public final class TicketSpecification {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** Priority and status are stored as text, so their sort must follow the enum order instead. */
+    public static boolean hasBusinessOrder(Sort sort) {
+        return sort.getOrderFor("priority") != null || sort.getOrderFor("status") != null;
+    }
+
+    /** Applies the whole sort to the content query only, so the count query is left alone. */
+    public static Specification<Ticket> orderedBy(Sort sort) {
+        return (root, query, cb) -> {
+            if (query.getResultType() != Long.class) {
+                List<Order> orders = new ArrayList<>();
+                for (Sort.Order o : sort) {
+                    Expression<?> expression = switch (o.getProperty()) {
+                        case "priority" -> enumRank(root.get("priority"), TicketPriority.values(), cb);
+                        case "status" -> enumRank(root.get("status"), TicketStatus.values(), cb);
+                        default -> path(root, o.getProperty());
+                    };
+                    orders.add(o.isAscending() ? cb.asc(expression) : cb.desc(expression));
+                }
+                query.orderBy(orders);
+            }
+            return cb.conjunction();
+        };
+    }
+
+    private static Expression<Integer> enumRank(Path<?> column, Enum<?>[] values, CriteriaBuilder cb) {
+        SimpleCase<Object, Integer> rank = cb.selectCase((Expression<Object>) column);
+        for (Enum<?> value : values) {
+            rank = rank.when(value, value.ordinal());
+        }
+        return rank.otherwise(values.length);
+    }
+
+    private static Path<?> path(Root<Ticket> root, String property) {
+        Path<?> path = root;
+        for (String part : property.split("\\.")) {
+            path = path.get(part);
+        }
+        return path;
     }
 
     private static String escape(String value) {
