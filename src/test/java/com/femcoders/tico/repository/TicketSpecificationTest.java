@@ -1,0 +1,264 @@
+package com.femcoders.tico.repository;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.context.ActiveProfiles;
+
+import com.femcoders.tico.dto.request.TicketFilterRequest;
+import com.femcoders.tico.entity.Label;
+import com.femcoders.tico.entity.Ticket;
+import com.femcoders.tico.entity.User;
+import com.femcoders.tico.enums.TicketPriority;
+import com.femcoders.tico.enums.TicketStatus;
+
+import jakarta.persistence.EntityManager;
+
+@DataJpaTest
+@ActiveProfiles("test")
+class TicketSpecificationTest {
+
+    @Autowired
+    private TicketRepository ticketRepository;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private LabelRepository labelRepository;
+    @Autowired
+    private EntityManager entityManager;
+
+    private User creator;
+    private User adminA;
+    private User adminB;
+    private Label bug;
+    private Label urgent;
+
+    @BeforeEach
+    void setUp() {
+        creator = saveUser("Creator", "creator@test.com");
+        adminA = saveUser("Admin A", "a@test.com");
+        adminB = saveUser("Admin B", "b@test.com");
+        bug = saveLabel("Bug");
+        urgent = saveLabel("Urgent");
+    }
+
+    private User saveUser(String name, String email) {
+        User u = new User();
+        u.setName(name);
+        u.setEmail(email);
+        u.setPasswordHash("hash");
+        return userRepository.save(u);
+    }
+
+    private Label saveLabel(String name) {
+        Label l = new Label();
+        l.setName(name);
+        l.setColor("#FF0000");
+        return labelRepository.save(l);
+    }
+
+    private Ticket ticket(String title, TicketStatus status, TicketPriority priority, User assignee,
+            Label... labels) {
+        Ticket t = new Ticket();
+        t.setTitle(title);
+        t.setDescription("Description for " + title);
+        t.setStatus(status);
+        t.setPriority(priority);
+        t.setCreatedBy(creator);
+        t.setAssignedTo(assignee);
+        for (Label l : labels) {
+            t.getLabels().add(l);
+        }
+        return ticketRepository.save(t);
+    }
+
+    private Page<Ticket> find(TicketFilterRequest filter, PageRequest page) {
+        entityManager.flush();
+        entityManager.clear();
+        return ticketRepository.findAll(TicketSpecification.withFilters(filter), page);
+    }
+
+    private static TicketFilterRequest filter(TicketStatus status, TicketPriority priority, Long labelId,
+            Long assigneeId, String search) {
+        return new TicketFilterRequest(status, priority, labelId, assigneeId, search);
+    }
+
+    private static List<String> titles(Page<Ticket> page) {
+        return page.getContent().stream().map(Ticket::getTitle).toList();
+    }
+
+    @Test
+    void should_return_only_matching_status_and_count_all_pages_when_filtering_by_status() {
+        for (int i = 0; i < 5; i++) {
+            ticket("open " + i, TicketStatus.OPEN, TicketPriority.LOW, null);
+        }
+        ticket("closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(TicketStatus.OPEN, null, null, null, null), PageRequest.of(0, 2));
+
+        assertEquals(2, page.getContent().size());
+        assertEquals(5, page.getTotalElements());
+        assertTrue(page.getContent().stream().allMatch(t -> t.getStatus() == TicketStatus.OPEN));
+    }
+
+    @Test
+    void should_filter_by_priority() {
+        ticket("high", TicketStatus.OPEN, TicketPriority.HIGH, null);
+        ticket("low", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, TicketPriority.HIGH, null, null, null), PageRequest.of(0, 10));
+
+        assertEquals(List.of("high"), titles(page));
+    }
+
+    @Test
+    void should_filter_by_label() {
+        ticket("with bug", TicketStatus.OPEN, TicketPriority.LOW, null, bug);
+        ticket("with urgent", TicketStatus.OPEN, TicketPriority.LOW, null, urgent);
+        ticket("none", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, bug.getId(), null, null), PageRequest.of(0, 10));
+
+        assertEquals(List.of("with bug"), titles(page));
+    }
+
+    @Test
+    void should_filter_by_assignee() {
+        ticket("for A", TicketStatus.OPEN, TicketPriority.LOW, adminA);
+        ticket("for B", TicketStatus.OPEN, TicketPriority.LOW, adminB);
+        ticket("nobody", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, adminA.getId(), null), PageRequest.of(0, 10));
+
+        assertEquals(List.of("for A"), titles(page));
+    }
+
+    @Test
+    void should_match_title_ignoring_case_and_not_description_when_searching() {
+        ticket("Login fails", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("The LOGIN page is slow", TicketStatus.OPEN, TicketPriority.LOW, null);
+        Ticket other = ticket("Printer", TicketStatus.OPEN, TicketPriority.LOW, null);
+        other.setDescription("cannot login either");
+        ticketRepository.save(other);
+
+        Page<Ticket> page = find(filter(null, null, null, null, "login"),
+                PageRequest.of(0, 10, Sort.by("id")));
+
+        assertEquals(List.of("Login fails", "The LOGIN page is slow"), titles(page));
+    }
+
+    @Test
+    void should_search_the_exact_text_including_spaces_when_searching() {
+        ticket("login failed", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("the login failed", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, " login "), PageRequest.of(0, 10));
+
+        assertEquals(List.of("the login failed"), titles(page));
+    }
+
+    @Test
+    void should_match_percent_literally_when_searching() {
+        ticket("Discount 100% wrong", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Discount 1000 wrong", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, "100%"), PageRequest.of(0, 10));
+
+        assertEquals(List.of("Discount 100% wrong"), titles(page));
+    }
+
+    @Test
+    void should_match_underscore_literally_when_searching() {
+        ticket("snake_case bug", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("snakeXcase bug", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, "snake_case"), PageRequest.of(0, 10));
+
+        assertEquals(List.of("snake_case bug"), titles(page));
+    }
+
+    @Test
+    void should_match_backslash_literally_when_searching() {
+        ticket("path a\\b broken", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("path ab broken", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, "a\\b"), PageRequest.of(0, 10));
+
+        assertEquals(List.of("path a\\b broken"), titles(page));
+    }
+
+    @Test
+    void should_return_only_tickets_matching_all_filters_when_combined() {
+        ticket("match", TicketStatus.OPEN, TicketPriority.HIGH, adminA, bug);
+        ticket("match but wrong status", TicketStatus.CLOSED, TicketPriority.HIGH, adminA, bug);
+        ticket("match but wrong priority", TicketStatus.OPEN, TicketPriority.LOW, adminA, bug);
+        ticket("match but wrong assignee", TicketStatus.OPEN, TicketPriority.HIGH, adminB, bug);
+        ticket("match but wrong label", TicketStatus.OPEN, TicketPriority.HIGH, adminA, urgent);
+        ticket("other title", TicketStatus.OPEN, TicketPriority.HIGH, adminA, bug);
+
+        Page<Ticket> page = find(
+                filter(TicketStatus.OPEN, TicketPriority.HIGH, bug.getId(), adminA.getId(), "match"),
+                PageRequest.of(0, 10));
+
+        assertEquals(List.of("match"), titles(page));
+        assertEquals(1, page.getTotalElements());
+    }
+
+    @Test
+    void should_return_ticket_once_when_it_has_two_labels_and_filtering_by_one() {
+        ticket("two labels", TicketStatus.OPEN, TicketPriority.LOW, null, bug, urgent);
+
+        Page<Ticket> page = find(filter(null, null, bug.getId(), null, null), PageRequest.of(0, 10));
+
+        assertEquals(1, page.getContent().size());
+        assertEquals(1, page.getTotalElements());
+    }
+
+    @Test
+    void should_return_everything_when_filters_are_missing_or_blank() {
+        ticket("one", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("two", TicketStatus.CLOSED, TicketPriority.HIGH, null);
+
+        assertEquals(2, find(filter(null, null, null, null, null), PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(2, find(filter(null, null, null, null, "  "), PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(2, find(filter(null, null, null, null, ""), PageRequest.of(0, 10)).getTotalElements());
+    }
+
+    @Test
+    void should_return_empty_page_when_nothing_matches_or_label_does_not_exist() {
+        ticket("one", TicketStatus.OPEN, TicketPriority.LOW, null, bug);
+
+        Page<Ticket> noMatch = find(filter(TicketStatus.CLOSED, null, null, null, null), PageRequest.of(0, 10));
+        Page<Ticket> noLabel = find(filter(null, null, 999999L, null, null), PageRequest.of(0, 10));
+
+        assertTrue(noMatch.getContent().isEmpty());
+        assertEquals(0, noMatch.getTotalElements());
+        assertTrue(noLabel.getContent().isEmpty());
+        assertEquals(0, noLabel.getTotalElements());
+    }
+
+    @Test
+    void should_return_second_page_of_filtered_set_when_paging_and_sorting() {
+        ticket("p-high", TicketStatus.OPEN, TicketPriority.HIGH, null);
+        ticket("p-low", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("p-medium", TicketStatus.OPEN, TicketPriority.MEDIUM, null);
+        ticket("p-low-2", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("p-high-2", TicketStatus.OPEN, TicketPriority.HIGH, null);
+        ticket("closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
+
+        // Priority is stored as text, so ascending order is HIGH, LOW, MEDIUM.
+        Page<Ticket> page = find(filter(TicketStatus.OPEN, null, null, null, null),
+                PageRequest.of(1, 2, Sort.by(Sort.Direction.ASC, "priority").and(Sort.by("id"))));
+
+        assertEquals(5, page.getTotalElements());
+        assertEquals(List.of("p-low", "p-low-2"), titles(page));
+    }
+}

@@ -7,11 +7,14 @@ import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
@@ -23,6 +26,7 @@ import com.femcoders.tico.exception.BadRequestException;
 import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.TicketMapper;
+import com.femcoders.tico.repository.TicketSpecification;
 import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
@@ -91,25 +95,46 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional(readOnly = true)
-        public Page<TicketResponse> getAllTickets(Pageable pageable) {
-                return ticketsRepository.findAll(pageable)
-                                .map(ticketMapper::toResponseDTO);
+        public Page<TicketResponse> getAllTickets(TicketFilterRequest filter, Pageable pageable) {
+                return toResponses(
+                                ticketsRepository.findAll(TicketSpecification.withFilters(filter), withIdTieBreak(pageable)));
         }
 
         @Override
         @Transactional(readOnly = true)
-        public Page<TicketResponse> getTicketsByUser(Pageable pageable) {
+        public Page<TicketResponse> getTicketsByUser(TicketFilterRequest filter, Pageable pageable) {
                 User user = authService.getAuthenticatedUser();
-                return ticketsRepository.findByCreatedById(user.getId(), pageable)
-                                .map(ticketMapper::toResponseDTO);
+                // The base condition comes first; filters are added on top and can only narrow it.
+                return toResponses(ticketsRepository.findAll(
+                                TicketSpecification.createdBy(user.getId()).and(TicketSpecification.withFilters(filter)),
+                                withIdTieBreak(pageable)));
         }
 
         @Override
         @Transactional(readOnly = true)
-        public Page<TicketResponse> getTicketsByAdmin(Pageable pageable) {
+        public Page<TicketResponse> getTicketsByAdmin(TicketFilterRequest filter, Pageable pageable) {
                 User admin = authService.getAuthenticatedUser();
-                return ticketsRepository.findByAssignedToId(admin.getId(), pageable)
-                                .map(ticketMapper::toResponseDTO);
+                return toResponses(ticketsRepository.findAll(
+                                TicketSpecification.assignedTo(admin.getId()).and(TicketSpecification.withFilters(filter)),
+                                withIdTieBreak(pageable)));
+        }
+
+        // Labels are a collection, so they are not fetched in the paged query (that would page in memory).
+        // One extra query loads them for the ids of the page, into the same persistence context.
+        private Page<TicketResponse> toResponses(Page<Ticket> page) {
+                if (page.hasContent()) {
+                        ticketsRepository.findByIdIn(page.getContent().stream().map(Ticket::getId).toList());
+                }
+                return page.map(ticketMapper::toResponseDTO);
+        }
+
+        // Equal sort values would otherwise give an unstable order across pages.
+        private Pageable withIdTieBreak(Pageable pageable) {
+                if (pageable.isUnpaged() || pageable.getSort().getOrderFor("id") != null) {
+                        return pageable;
+                }
+                return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                                pageable.getSort().and(Sort.by("id")));
         }
 
         @Override

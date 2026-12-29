@@ -32,6 +32,7 @@ import com.femcoders.tico.dto.request.ChangePriorityRequest;
 import com.femcoders.tico.dto.request.ChangeStatusRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.LabelSummary;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.enums.TicketPriority;
@@ -50,6 +51,8 @@ class TicketControllerTest {
 
     @InjectMocks
     private TicketController ticketController;
+
+    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null);
 
     private TicketResponse ticketResponse;
 
@@ -81,9 +84,9 @@ class TicketControllerTest {
     void whenGetAllTickets_thenReturns200() {
         PageRequest pageable = PageRequest.of(0, 20);
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
-        when(ticketService.getAllTickets(pageable)).thenReturn(page);
+        when(ticketService.getAllTickets(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(1, result.getBody().getContent().size());
@@ -94,9 +97,9 @@ class TicketControllerTest {
     void whenGetMyTickets_thenReturns200() {
         PageRequest pageable = PageRequest.of(0, 20);
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
-        when(ticketService.getTicketsByUser(pageable)).thenReturn(page);
+        when(ticketService.getTicketsByUser(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
     }
@@ -269,7 +272,7 @@ class TicketControllerTest {
                 Set.of(new LabelSummary(9L, "Bug", "#FF0000", true)),
                 null, null, null, null, null, 0L);
         when(ticketService.getTicketById(1L)).thenReturn(withLabel);
-        when(ticketService.getAllTickets(any())).thenReturn(new PageImpl<>(List.of(withLabel), PageRequest.of(0, 20), 1));
+        when(ticketService.getAllTickets(any(), any())).thenReturn(new PageImpl<>(List.of(withLabel), PageRequest.of(0, 20), 1));
         when(ticketService.createTicket(any())).thenReturn(withLabel);
         when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null)).thenReturn(withLabel);
 
