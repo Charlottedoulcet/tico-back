@@ -358,6 +358,18 @@ class TicketSpecificationTest {
     }
 
     @Test
+    void should_find_ticket_by_id_when_searching_with_tico_prefix_in_any_case() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Other", TicketStatus.OPEN, TicketPriority.LOW, null);
+        String id = String.valueOf(target.getId());
+
+        for (String search : List.of("TICO-" + id, "tico-" + id, "Tico-" + id, " TICO-" + id + " ")) {
+            Page<Ticket> page = find(filter(null, null, null, null, search), PageRequest.of(0, 10));
+            assertEquals(List.of("Unrelated"), titles(page), "search: '" + search + "'");
+        }
+    }
+
+    @Test
     void should_find_ticket_by_id_and_title_when_both_match_the_digits() {
         Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
         ticket("Error " + target.getId(), TicketStatus.OPEN, TicketPriority.LOW, null);
