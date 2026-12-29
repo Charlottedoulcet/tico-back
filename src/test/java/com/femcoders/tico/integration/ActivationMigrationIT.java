@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.ActivationRequest;
 import com.femcoders.tico.service.EmailService;
 import org.flywaydb.core.Flyway;
+import org.mockito.ArgumentCaptor;
+import com.femcoders.tico.service.event.ActivationEmailEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,7 +31,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -119,13 +121,15 @@ class ActivationMigrationIT {
                         .content("{\"email\":\"legacy@test.com\"}"))
                 .andExpect(status().isOk());
 
-        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendActivationEmail(org.mockito.ArgumentMatchers.eq("legacy@test.com"), anyString(), sent.capture());
+        // The email is sent after commit on another thread, so wait for the event to reach the service.
+        ArgumentCaptor<ActivationEmailEvent> sent = ArgumentCaptor.forClass(ActivationEmailEvent.class);
+        verify(emailService, timeout(5000)).onActivationEmail(sent.capture());
+        assertEquals("legacy@test.com", sent.getValue().toEmail());
         String stored = jdbcTemplate.queryForObject(
                 "select code from activation_tokens where type = 'ACTIVATION'", String.class);
 
         assertEquals(60, stored.length());
-        assertEquals(false, stored.equals(sent.getValue()));
+        assertEquals(false, stored.equals(sent.getValue().code()));
     }
 
     private MvcResult activate(String email, String code) throws Exception {
