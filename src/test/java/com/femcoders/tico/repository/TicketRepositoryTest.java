@@ -92,19 +92,6 @@ class TicketRepositoryTest {
     }
 
     @Test
-    void whenUnassignOpenTicketsByAdmin_thenOpenTicketsAreUnassigned() {
-        createTicket("Ticket abierto", TicketStatus.OPEN, admin);
-        createTicket("Ticket cerrado", TicketStatus.CLOSED, admin);
-
-        int updated = ticketRepository.unassignOpenTicketsByAdmin(admin.getId());
-
-        assertEquals(1, updated);
-        List<Ticket> assignedOpen = ticketRepository.findByAssignedToIdAndStatusNot(
-                admin.getId(), TicketStatus.CLOSED);
-        assertTrue(assignedOpen.isEmpty());
-    }
-
-    @Test
     void whenFindByAssignedToIdAndStatusNot_thenExcludesClosedTickets() {
         createTicket("Ticket abierto", TicketStatus.OPEN, admin);
         createTicket("Ticket cerrado", TicketStatus.CLOSED, admin);
@@ -122,13 +109,6 @@ class TicketRepositoryTest {
                 admin.getId(), TicketStatus.CLOSED);
 
         assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void whenUnassignOpenTicketsByAdmin_withNoTickets_thenReturnsZero() {
-        int updated = ticketRepository.unassignOpenTicketsByAdmin(admin.getId());
-
-        assertEquals(0, updated);
     }
 
     @Test

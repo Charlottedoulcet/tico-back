@@ -28,7 +28,6 @@ import com.femcoders.tico.utils.EmailMaskingUtils;
 @RequiredArgsConstructor
 public class ActivationServiceImpl implements ActivationService {
 
-  private static final int MAX_FAILED_ATTEMPTS = 5;
   private static final String RESEND_KEY_PREFIX = "resend-request ";
   private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -52,7 +51,7 @@ public class ActivationServiceImpl implements ActivationService {
       throw new ResourceNotFoundException("Token", "email", dto.email());
     }
 
-    if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
+    if (token.getFailedAttempts() >= ActivationService.MAX_FAILED_ATTEMPTS) {
       throw new RateLimitException(
           "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
     }

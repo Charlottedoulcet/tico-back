@@ -68,21 +68,6 @@ public class GlobalExceptionHandler {
         return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
     }
 
-    @ExceptionHandler(MissingParameterException.class)
-    public ResponseEntity<Map<String, Object>> handleMissingParam(MissingParameterException ex) {
-        return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
-    }
-
-    @ExceptionHandler(InvalidIdException.class)
-    public ResponseEntity<Map<String, Object>> handleInvalidId(InvalidIdException ex) {
-        return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
-    }
-
-    @ExceptionHandler(MethodNotAllowedException.class)
-    public ResponseEntity<Map<String, Object>> handleMethodNotAllowed(MethodNotAllowedException ex) {
-        return responseBuilder.build(HttpStatus.METHOD_NOT_ALLOWED, ex.getMessage(), null);
-    }
-
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadableMessage(
             HttpMessageNotReadableException ex) {

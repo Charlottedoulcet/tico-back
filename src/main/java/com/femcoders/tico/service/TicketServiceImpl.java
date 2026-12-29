@@ -27,7 +27,6 @@ import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.service.event.TicketCreatedEvent;
-import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.utils.TicketStatusHelper;
 
 import lombok.RequiredArgsConstructor;
@@ -125,7 +124,7 @@ public class TicketServiceImpl implements TicketService {
                 User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
 
-                if (!Boolean.TRUE.equals(admin.getIsActive()) || Boolean.TRUE.equals(admin.getDeactivated())) {
+                if (!ServiceRules.isActiveUser(admin)) {
                         throw new BadRequestException("No se puede asignar el ticket a un administrador inactivo");
                 }
 
@@ -195,15 +194,10 @@ public class TicketServiceImpl implements TicketService {
                 User currentUser = authService.getAuthenticatedUser();
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-                if (!isAdminOrCreator(currentUser, ticket)) {
+                if (!ServiceRules.isAdminOrCreator(currentUser, ticket)) {
                         throw new ResourceNotFoundException("Ticket", "id", ticketId);
                 }
                 return ticketMapper.toResponseDTO(ticket);
-        }
-
-        private boolean isAdminOrCreator(User user, Ticket ticket) {
-                return user.getRoles().contains(UserRole.ADMIN)
-                                || ticket.getCreatedBy().getId().equals(user.getId());
         }
 
         @Override
@@ -217,27 +211,9 @@ public class TicketServiceImpl implements TicketService {
                 Ticket saved = ticketsRepository.save(ticket);
                 ticketsRepository.flush();
 
-                boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
-                boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
-
-                if (!creatorIsAdmin) {
-                        eventPublisher.publishEvent(new TicketEmailEvent(
-                                        "PRIORITY_CHANGED",
-                                        ticket.getCreatedBy().getEmail(),
-                                        ticket.getCreatedBy().getName(),
-                                        ticket.getEmailSubject(),
-                                        TicketStatusHelper.priorityToSpanish(priority),
-                                        ticket.getId()));
-                }
-                if (creatorDiffFromCurrent) {
-                        notificationService.create(
-                                        ticket.getId(),
-                                        currentUser,
-                                        ticket.getCreatedBy().getId(),
-                                        "Prioridad actualizada a " + TicketStatusHelper.priorityToSpanish(priority)
-                                                        + ": "
-                                                        + ticket.getEmailSubject());
-                }
+                notifyCreator(ticket, currentUser, "PRIORITY_CHANGED", TicketStatusHelper.priorityToSpanish(priority),
+                                "Prioridad actualizada a " + TicketStatusHelper.priorityToSpanish(priority) + ": "
+                                                + ticket.getEmailSubject());
 
                 return ticketMapper.toResponseDTO(saved);
         }
@@ -249,55 +225,17 @@ public class TicketServiceImpl implements TicketService {
                 requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
-                boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
-                boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
-
                 if (status == TicketStatus.CLOSED) {
-                        ticket.close();
-                        Ticket saved = ticketsRepository.save(ticket);
-                        ticketsRepository.flush();
-
-                        if (!creatorIsAdmin) {
-                                eventPublisher.publishEvent(new TicketEmailEvent(
-                                                "CLOSED",
-                                                ticket.getCreatedBy().getEmail(),
-                                                ticket.getCreatedBy().getName(),
-                                                ticket.getEmailSubject(),
-                                                null,
-                                        ticket.getId()));
-                        }
-                        if (creatorDiffFromCurrent) {
-                                notificationService.create(
-                                                ticket.getId(),
-                                                currentUser,
-                                                ticket.getCreatedBy().getId(),
-                                                "Tu ticket ha sido cerrado: " + ticket.getEmailSubject());
-                        }
-
-                        return ticketMapper.toResponseDTO(saved);
+                        return closeAndNotify(ticket, currentUser, null);
                 }
 
                 ticket.setStatus(status);
                 Ticket saved = ticketsRepository.save(ticket);
                 ticketsRepository.flush();
 
-                if (!creatorIsAdmin) {
-                        eventPublisher.publishEvent(new TicketEmailEvent(
-                                        "STATUS_CHANGED",
-                                        ticket.getCreatedBy().getEmail(),
-                                        ticket.getCreatedBy().getName(),
-                                        ticket.getEmailSubject(),
-                                        TicketStatusHelper.statusToSpanish(status),
-                                        ticket.getId()));
-                }
-                if (creatorDiffFromCurrent) {
-                        notificationService.create(
-                                        ticket.getId(),
-                                        currentUser,
-                                        ticket.getCreatedBy().getId(),
-                                        "Estado actualizado a " + TicketStatusHelper.statusToSpanish(status) + ": "
-                                                        + ticket.getEmailSubject());
-                }
+                notifyCreator(ticket, currentUser, "STATUS_CHANGED", TicketStatusHelper.statusToSpanish(status),
+                                "Estado actualizado a " + TicketStatusHelper.statusToSpanish(status) + ": "
+                                                + ticket.getEmailSubject());
 
                 return ticketMapper.toResponseDTO(saved);
         }
@@ -309,35 +247,22 @@ public class TicketServiceImpl implements TicketService {
                 requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
+                return closeAndNotify(ticket, currentUser, closingMessage);
+        }
+
+        // AC2: a closing without a message sends null, even if the ticket keeps a message from an
+        // earlier closing. When a message is given, the stored value is the one sent.
+        private TicketResponse closeAndNotify(Ticket ticket, User currentUser, String closingMessage) {
+                boolean hasNewMessage = closingMessage != null && !closingMessage.isBlank();
                 ticket.close();
-                if (closingMessage != null && !closingMessage.isBlank()) {
+                if (hasNewMessage) {
                         ticket.setClosingMessage(closingMessage);
                 }
                 Ticket saved = ticketsRepository.save(ticket);
                 ticketsRepository.flush();
 
-                boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
-                boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
-
-                // AC2: a closing without a message sends null, even if the ticket keeps a message from an
-                // earlier closing. When a message is given, the stored value is the one sent.
-                boolean hasNewMessage = closingMessage != null && !closingMessage.isBlank();
-                if (!creatorIsAdmin) {
-                        eventPublisher.publishEvent(new TicketEmailEvent(
-                                        "CLOSED",
-                                        ticket.getCreatedBy().getEmail(),
-                                        ticket.getCreatedBy().getName(),
-                                        ticket.getEmailSubject(),
-                                        hasNewMessage ? ticket.getClosingMessage() : null,
-					ticket.getId()));
-                }
-                if (creatorDiffFromCurrent) {
-                        notificationService.create(
-                                        ticket.getId(),
-                                        currentUser,
-                                        ticket.getCreatedBy().getId(),
-                                        "Tu ticket ha sido cerrado: " + ticket.getEmailSubject());
-                }
+                notifyCreator(ticket, currentUser, "CLOSED", hasNewMessage ? ticket.getClosingMessage() : null,
+                                "Tu ticket ha sido cerrado: " + ticket.getEmailSubject());
 
                 return ticketMapper.toResponseDTO(saved);
         }
@@ -365,8 +290,6 @@ public class TicketServiceImpl implements TicketService {
                         throw new BadRequestException("El ticket no está cerrado y no puede reactivarse");
                 }
 
-                boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
-
                 ticket.setStatus(TicketStatus.IN_PROGRESS);
                 ticket.setClosedAt(null);
                 ticket.getLabels().removeIf(label -> !Boolean.TRUE.equals(label.getIsActive()));
@@ -374,42 +297,22 @@ public class TicketServiceImpl implements TicketService {
                 ticketsRepository.flush();
 
                 if (isAssignedAdmin && !isCreator) {
-                        if (!creatorIsAdmin) {
-                                eventPublisher.publishEvent(new TicketEmailEvent(
-                                                "REOPENED",
-                                                ticket.getCreatedBy().getEmail(),
-                                                ticket.getCreatedBy().getName(),
-                                                ticket.getEmailSubject(),
-                                                null,
-                                        ticket.getId()));
-                        }
-                        notificationService.create(
-                                        ticket.getId(),
-                                        currentUser,
-                                        ticket.getCreatedBy().getId(),
+                        notifyCreator(ticket, currentUser, "REOPENED", null,
                                         "Tu ticket ha sido reactivado: " + ticket.getEmailSubject());
                 }
 
                 if (isCreator && !isAssignedAdmin) {
-                        if (!creatorIsAdmin) {
-                                eventPublisher.publishEvent(new TicketEmailEvent(
-                                                "REOPENED",
-                                                ticket.getCreatedBy().getEmail(),
-                                                ticket.getCreatedBy().getName(),
-                                                ticket.getEmailSubject(),
-                                                null,
-                                        ticket.getId()));
-                        }
-                        if (ticket.getAssignedTo() != null) {
-                                notificationService.create(
-                                                ticket.getId(),
-                                                currentUser,
-                                                ticket.getAssignedTo().getId(),
-                                                "El ticket ha sido reactivado: " + ticket.getEmailSubject());
-                        }
+                        ServiceRules.notifyTicket(eventPublisher, notificationService, ticket, currentUser,
+                                        "REOPENED", null, ticket.getAssignedTo(),
+                                        "El ticket ha sido reactivado: " + ticket.getEmailSubject());
                 }
 
                 return ticketMapper.toResponseDTO(saved);
+        }
+
+        private void notifyCreator(Ticket ticket, User actor, String emailType, String extraParam, String content) {
+                ServiceRules.notifyTicket(eventPublisher, notificationService, ticket, actor, emailType, extraParam,
+                                ticket.getCreatedBy(), content);
         }
 
         private void requireNotClosed(Ticket ticket) {

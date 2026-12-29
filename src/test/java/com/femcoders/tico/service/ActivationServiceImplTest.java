@@ -359,6 +359,22 @@ class ActivationServiceImplTest {
     }
 
     @Test
+    void generateCodeAndSaveToken_forReset_usesTheSameAlphabetAndExpiresInThirtyMinutes() {
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+        LocalDateTime before = LocalDateTime.now();
+
+        String code = activationService.generateCodeAndSaveToken(user, TokenType.RESET);
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        assertTrue(code.matches("[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}"));
+        assertEquals(TokenType.RESET, captor.getValue().getType());
+        assertEquals("hash_" + code, captor.getValue().getCode());
+        assertFalse(captor.getValue().getExpiresAt().isBefore(before.plusMinutes(30)));
+        assertFalse(captor.getValue().getExpiresAt().isAfter(LocalDateTime.now().plusMinutes(30)));
+    }
+
+    @Test
     void resendCode_emailsThePlainCodeAndSavesOnlyItsHash() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
         when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));

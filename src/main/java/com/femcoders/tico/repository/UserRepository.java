@@ -23,10 +23,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     public boolean existsByEmailIgnoreCase(String email);
 
-    public List<User> findByRolesContaining(UserRole role);
-
-    public Page<User> findByRolesContaining(UserRole role, Pageable pageable);
-
     public Page<User> findByRolesContainingAndIsActiveTrueAndDeactivatedFalse(UserRole role, Pageable pageable);
 
     public long countByRolesContaining(UserRole role);

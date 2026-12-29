@@ -67,14 +67,6 @@ class UserRepositoryTest {
     }
 
     @Test
-    void findByRolesContaining_whenAdminExists_returnsAdminList() {
-        List<User> result = userRepository.findByRolesContaining(UserRole.ADMIN);
-
-        assertFalse(result.isEmpty());
-        assertTrue(result.stream().allMatch(u -> u.getRoles().contains(UserRole.ADMIN)));
-    }
-
-    @Test
     void findByRolesContainingAndIsActiveTrueAndDeactivatedFalse_returnsOnlyActiveNotDeactivatedAdmins() {
         User deactivatedAdmin = saveAdmin("deactivated@test.com", true, true);
         User neverActivatedAdmin = saveAdmin("never@test.com", false, false);
