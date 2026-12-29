@@ -159,7 +159,11 @@ class SessionCookieIT {
         entityManager.clear();
         int before = userRepository.findById(user.getId()).orElseThrow().getSessionVersion();
 
-        MockHttpServletResponse res = mockMvc.perform(post("/api/auth/logout").cookie(new Cookie(COOKIE, jwtA)))
+        String proof = mockMvc.perform(get("/api/auth/csrf").cookie(new Cookie(COOKIE, jwtA)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()
+                .replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        MockHttpServletResponse res = mockMvc.perform(post("/api/auth/logout").cookie(new Cookie(COOKIE, jwtA))
+                .header("X-CSRF-TOKEN", proof))
                 .andExpect(status().isNoContent()).andReturn().getResponse();
 
         String cleared = sessionSetCookie(res);

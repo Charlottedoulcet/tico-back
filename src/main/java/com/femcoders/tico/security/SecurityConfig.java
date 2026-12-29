@@ -11,6 +11,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 import com.femcoders.tico.exception.ExceptionResponseBuilder;
+import com.femcoders.tico.security.filter.CsrfFilter;
 import com.femcoders.tico.security.filter.JWTAuthenticationFilter;
 import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
 
@@ -54,6 +55,7 @@ public class SecurityConfig {
                 authenticationFilter.setFilterProcessesUrl("/login");
 
                 http
+                                // Spring CSRF stays off: CsrfFilter checks the proof, only for cookie sessions.
                                 .csrf(csrf -> csrf.disable())
                                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                                 .authorizeHttpRequests(auth -> auth
@@ -70,6 +72,8 @@ public class SecurityConfig {
                                 .addFilterAfter(
                                                 new JWTAuthorizationFilter(customAuthenticationManager, jwtTokenService, userRepository),
                                                 JWTAuthenticationFilter.class)
+                                .addFilterAfter(new CsrfFilter(jwtTokenService, exceptionResponseBuilder),
+                                                JWTAuthorizationFilter.class)
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                                 .exceptionHandling(ex -> ex

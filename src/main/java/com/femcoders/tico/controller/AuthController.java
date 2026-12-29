@@ -16,13 +16,17 @@ import org.springframework.web.bind.annotation.RestController;
 import com.femcoders.tico.dto.request.ResetPasswordConfirmRequest;
 import com.femcoders.tico.dto.request.ResetPasswordRequest;
 import com.femcoders.tico.dto.response.AuthResponse;
+import com.femcoders.tico.dto.response.CsrfResponse;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.security.filter.CsrfFilter;
+import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.service.AuthService;
 import com.femcoders.tico.service.VerificationGate;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -53,6 +57,15 @@ public class AuthController {
     User user = authService.getAuthenticatedUser();
     Set<String> roles = user.getRoles().stream().map(r -> "ROLE_" + r.name()).collect(Collectors.toSet());
     return new AuthResponse(user.getId(), user.getName(), user.getEmail(), roles);
+  }
+
+  @Operation(summary = "Devuelve la prueba anti-falsificación de la sesión actual")
+  @ApiResponse(responseCode = "200", description = "Nombre de la cabecera y valor de la prueba")
+  @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
+  @GetMapping("/csrf")
+  public CsrfResponse csrf(HttpServletRequest request) {
+    String sessionToken = (String) request.getAttribute(JWTAuthorizationFilter.SESSION_TOKEN_ATTRIBUTE);
+    return new CsrfResponse(CsrfFilter.HEADER_NAME, jwtTokenService.csrfToken(sessionToken));
   }
 
   @PostMapping("/password/request")
