@@ -34,8 +34,8 @@ public final class TicketSpecification {
 
     private static final char ESCAPE = '\\';
 
-    /** A ticket key: digits with an optional case-insensitive "TIC-" prefix. */
-    private static final Pattern TICKET_KEY = Pattern.compile("^(?i:TIC-)?(\\d+)$");
+    /** A ticket key: digits with an optional case-insensitive "TICO-" (or "TIC-") prefix. */
+    private static final Pattern TICKET_KEY = Pattern.compile("^(?i:TICO?-)?(\\d+)$");
 
     private TicketSpecification() {
     }
