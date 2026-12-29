@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,6 +69,12 @@ class AuthServiceImplTest {
 
         SecurityContextHolder.setContext(securityContext);
         lenient().when(rateLimiterService.tryConsume(startsWith("reset-request "))).thenReturn(true);
+    }
+
+    // The mocked context lives on the test thread: left there, later integration tests cannot authenticate.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
