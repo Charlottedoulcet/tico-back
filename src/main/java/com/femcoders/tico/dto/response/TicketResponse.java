@@ -20,5 +20,6 @@ public record TicketResponse(
         String closingMessage,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        LocalDateTime closedAt) {
+        LocalDateTime closedAt,
+        Long version) {
 }

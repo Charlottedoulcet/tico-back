@@ -352,10 +352,10 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
 | `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; el 4.º reenvío devuelve 429 sin enviar email; con el limitador real, el 4.º reseteo devuelve 429 y reenvíos de activación + reseteos comparten el máximo de 3; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
-| `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
+| `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
-| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated` y `users.session_version` existen (NOT NULL, con valor por defecto) y que el contexto arranca con `ddl-auto=validate` |
+| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 
 ### Límite de intentos (rate limit)
 
@@ -463,6 +463,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | createdAt      | TIMESTAMP | Auto-generado                                        |
 | updatedAt      | TIMESTAMP | Auto-actualizado                                     |
 | closedAt       | TIMESTAMP | Fecha de cierre                                      |
+| version        | BIGINT    | Bloqueo optimista (`@Version`), NOT NULL, por defecto 0 |
 
 ### ticket_labels (tabla de unión M2M)
 
@@ -522,18 +523,18 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                             | Acceso      | Descripción                            |
 | ------ | ------------------------------------ | ----------- | -------------------------------------- |
-| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket                  |
+| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket (`labelIds` obligatorio: al menos una etiqueta activa; 400 si alguna etiqueta no existe o está inactiva) |
 | GET    | `/api/tickets`                       | ADMIN       | Listar todos los tickets (paginado)    |
 | GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado)                 |
 | GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado |
 | GET    | `/api/tickets/{id}/detail`           | Autenticado | Obtener detalle de un ticket           |
-| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin a un ticket              |
-| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad                      |
-| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado                         |
-| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje              |
-| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado                 |
-| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta a ticket              |
-| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta de ticket              |
+| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin (`version` opcional en el body; 409 si está desfasada) |
+| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje (`version` opcional en el body; 409 si está desfasada; 409 si ya está cerrado) |
+| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado (`?version=` opcional; 409 si está desfasada) |
+| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta (`?version=` opcional; 409 si está desfasada) |
+| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta (`?version=` opcional; 409 si está desfasada) |
 
 ### 💬 Mensajes — `/api/tickets/{ticketId}/messages` (Autenticado)
 

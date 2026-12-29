@@ -18,19 +18,19 @@ public interface TicketService {
 
     public Page<TicketResponse> getTicketsByAdmin(Pageable pageable);
 
-    public TicketResponse assignAdmin(Long ticketId, Long adminId);
+    public TicketResponse assignAdmin(Long ticketId, Long adminId, Long version);
 
-    public TicketResponse assignLabel(Long ticketId, Long labelId);
+    public TicketResponse assignLabel(Long ticketId, Long labelId, Long version);
 
-    public TicketResponse removeLabel(Long ticketId, Long labelId);
+    public TicketResponse removeLabel(Long ticketId, Long labelId, Long version);
 
-    public TicketResponse changePriority(Long ticketId, TicketPriority priority);
+    public TicketResponse changePriority(Long ticketId, TicketPriority priority, Long version);
 
-    public TicketResponse closeTicket(Long ticketId, String closingMessage);
+    public TicketResponse closeTicket(Long ticketId, String closingMessage, Long version);
 
     public TicketResponse getTicketById(Long ticketId);
 
-    public TicketResponse changeStatus(Long ticketId, TicketStatus status);
+    public TicketResponse changeStatus(Long ticketId, TicketStatus status, Long version);
 
-    public TicketResponse reopenTicket(Long ticketId);
+    public TicketResponse reopenTicket(Long ticketId, Long version);
 }

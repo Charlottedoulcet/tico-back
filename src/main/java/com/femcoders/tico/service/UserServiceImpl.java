@@ -131,6 +131,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest dto) {
         requireRoles(dto.roles());
         User currentUser = authService.getAuthenticatedUser();
@@ -143,9 +144,10 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
 
         if (target.getRoles().contains(UserRole.ADMIN)
+                && !Boolean.TRUE.equals(target.getDeactivated())
                 && !dto.roles().contains(UserRole.ADMIN)
-                && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
-            throw new ConflictException("No puedes degradar al único administrador del sistema");
+                && isLastActiveAdmin()) {
+            throw new ConflictException("No puedes degradar al único administrador activo del sistema");
         }
 
         if (userRepository.existsByEmailAndIdNot(dto.email(), id)) {
@@ -154,6 +156,12 @@ public class UserServiceImpl implements UserService {
 
         userMapper.updateEntity(dto, target);
         return userMapper.toResponseDTO(userRepository.save(target));
+    }
+
+    // Locks the active admin rows first, so concurrent requests are counted one after another.
+    private boolean isLastActiveAdmin() {
+        userRepository.lockActiveAdmins(UserRole.ADMIN);
+        return userRepository.countActiveAdmins(UserRole.ADMIN) <= 1;
     }
 
     private void requireRoles(Set<UserRole> roles) {
@@ -177,7 +185,7 @@ public class UserServiceImpl implements UserService {
 
         if (user.getRoles().contains(UserRole.ADMIN)
                 && isCurrentlyActive
-                && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
+                && isLastActiveAdmin()) {
             throw new ConflictException("No puedes desactivar al único administrador activo del sistema");
         }
 
