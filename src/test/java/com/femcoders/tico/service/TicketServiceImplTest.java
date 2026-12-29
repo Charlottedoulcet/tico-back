@@ -232,6 +232,16 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void should_not_resend_old_closing_message_when_reclosing_reopened_ticket_without_message() {
+        ticket.setClosingMessage("Mensaje anterior");
+        stubClose();
+
+        ticketService.closeTicket(1L, null);
+
+        assertNull(captureSingleClosedEvent().extraParam());
+    }
+
+    @Test
     void should_not_publish_closed_event_when_creator_is_admin() {
         User otherAdmin = new User();
         otherAdmin.setId(3L);

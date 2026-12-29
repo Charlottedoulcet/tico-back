@@ -14,6 +14,10 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
 import jakarta.mail.Session;
@@ -27,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -395,6 +400,27 @@ class EmailServiceTest {
             assertThatNoException().isThrownBy(
                     () -> emailService
                             .onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null)));
+        }
+
+        @Test
+        void should_log_error_and_not_throw_when_sending_closed_email_fails() {
+            stubForSend();
+            doThrow(new RuntimeException("smtp down")).when(mailSender).send(any(MimeMessage.class));
+            Logger logger = (Logger) LoggerFactory.getLogger(EmailService.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                assertThatNoException().isThrownBy(() -> emailService.onTicketEmail(
+                        new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "Resuelto")));
+            } finally {
+                logger.detachAppender(appender);
+            }
+
+            assertThat(appender.list).anySatisfy(e -> {
+                assertThat(e.getLevel()).isEqualTo(Level.ERROR);
+                assertThat(e.getFormattedMessage()).contains("CLOSED").contains("smtp down");
+            });
         }
     }
 }
