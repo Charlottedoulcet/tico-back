@@ -338,7 +338,7 @@ class TicketServiceImplTest {
         ticketService.closeTicket(1L, "Resuelto", null);
 
         verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
-                "Employee Test", ticket.getEmailSubject(), "Resuelto"));
+                "Employee Test", ticket.getEmailSubject(), "Resuelto", 1L));
         verify(notificationService).create(eq(1L), eq(admin), eq(1L),
                 startsWith("Tu ticket ha sido cerrado"));
     }
@@ -745,7 +745,7 @@ class TicketServiceImplTest {
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         verify(ticketRepository, times(1)).save(ticket);
         verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
-                "Employee Test", ticket.getEmailSubject(), null));
+                "Employee Test", ticket.getEmailSubject(), null, 1L));
         verify(notificationService).create(eq(1L), eq(admin), eq(1L),
                 startsWith("Tu ticket ha sido cerrado"));
     }
@@ -902,5 +902,92 @@ class TicketServiceImplTest {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> ticketService.assignAdmin(99L, 2L, 5L));
+    }
+
+    private com.femcoders.tico.service.event.TicketEmailEvent publishedEmailEvent() {
+        org.mockito.ArgumentCaptor<com.femcoders.tico.service.event.TicketEmailEvent> captor = org.mockito.ArgumentCaptor
+                .forClass(com.femcoders.tico.service.event.TicketEmailEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_priority_changes() {
+        ticket.setId(42L);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.changePriority(42L, TicketPriority.HIGH, null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_status_changes() {
+        ticket.setId(42L);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.changeStatus(42L, TicketStatus.IN_PROGRESS, null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_status_changes_to_closed() {
+        ticket.setId(42L);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.changeStatus(42L, TicketStatus.CLOSED, null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_ticket_is_closed() {
+        ticket.setId(42L);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.closeTicket(42L, "Mensaje de cierre", null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_assigned_admin_reopens_ticket() {
+        ticket.setId(42L);
+        ticket.setStatus(TicketStatus.CLOSED);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.reopenTicket(42L, null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
+    }
+
+    @Test
+    void should_publish_event_with_ticket_id_when_creator_reopens_ticket() {
+        ticket.setId(42L);
+        ticket.setStatus(TicketStatus.CLOSED);
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(42L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        ticketService.reopenTicket(42L, null);
+
+        assertEquals(42L, publishedEmailEvent().ticketId());
     }
 }

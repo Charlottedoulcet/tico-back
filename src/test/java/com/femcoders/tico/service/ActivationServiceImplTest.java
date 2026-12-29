@@ -344,4 +344,34 @@ class ActivationServiceImplTest {
 
         verify(rateLimiterService, never()).tryConsume(any());
     }
+
+    @Test
+    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_resend_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(ActivationServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            user.setId(31L);
+            when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+            when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@tico.com");
+            doThrow(failure).when(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> activationService.resendCode("ana@tico.com"));
+
+            assertSame(failure, thrown);
+            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@tico.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
 }

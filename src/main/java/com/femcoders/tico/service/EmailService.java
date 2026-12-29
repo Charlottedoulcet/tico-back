@@ -18,6 +18,7 @@ import jakarta.mail.internet.MimeMessage;
 
 import com.femcoders.tico.service.event.TicketCreatedEvent;
 import com.femcoders.tico.service.event.TicketEmailEvent;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 import com.femcoders.tico.utils.EmailTemplateBuilder;
 
 @Slf4j
@@ -40,7 +41,8 @@ public class EmailService {
                     event.ticket().getCreatedBy().getName(),
                     event.ticket().getEmailSubject());
         } catch (Exception ex) {
-            log.error("Error enviando email de creación de ticket {}: {}", event.ticket().getId(), ex.getMessage());
+            log.error("Error enviando email de creación de ticket {}: {}", event.ticket().getId(),
+                    EmailMaskingUtils.describeCause(ex, event.ticket().getCreatedBy().getEmail()));
         }
     }
 
@@ -59,10 +61,12 @@ public class EmailService {
                         event.toEmail(), event.userName(), event.emailSubject());
                 case "NEW_MESSAGE" -> sendNewMessageEmail(
                         event.toEmail(), event.userName(), event.emailSubject(), event.extraParam());
-                default -> log.warn("Tipo de evento de email desconocido: {}", event.type());
+                default -> log.warn("Tipo de evento de email desconocido: {} (ticket {})", event.type(),
+                        event.ticketId());
             }
         } catch (Exception ex) {
-            log.error("Error enviando email tipo {} a {}: {}", event.type(), event.toEmail(), ex.getMessage());
+            log.error("Error enviando email tipo {} del ticket {}: {}", event.type(), event.ticketId(),
+                    EmailMaskingUtils.describeCause(ex, event.toEmail()));
         }
     }
 
@@ -183,8 +187,11 @@ public class EmailService {
             helper.setText(tmpl.wrap(bodyHtml), true);
             helper.addInline("logo", new ClassPathResource("images/logoTico.png"));
             mailSender.send(message);
-        } catch (MessagingException e) {
-            throw new RuntimeException("Error al enviar email (destinatario enmascarado en logs)", e);
+        } catch (MessagingException | RuntimeException e) {
+            // The original exception is not kept as cause: its message can carry the recipient, and
+            // whoever logs the stack trace later would write it out.
+            throw new RuntimeException("Error al enviar email (destinatario enmascarado en logs): "
+                    + EmailMaskingUtils.describeCause(e, toEmail));
         }
     }
 }

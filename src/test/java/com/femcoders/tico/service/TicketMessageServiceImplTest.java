@@ -289,6 +289,7 @@ class TicketMessageServiceImplTest {
             assertThat(event.type()).isEqualTo("NEW_MESSAGE");
             assertThat(event.toEmail()).isEqualTo(employee.getEmail());
             assertThat(event.emailSubject()).isEqualTo(ticket.getEmailSubject());
+            assertThat(event.ticketId()).isEqualTo(ticket.getId());
 
             verify(notificationService).create(
                     eq(ticket.getId()), eq(admin), eq(employee.getId()), anyString());
