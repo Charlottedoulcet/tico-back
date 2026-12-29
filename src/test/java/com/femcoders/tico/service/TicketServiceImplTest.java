@@ -12,6 +12,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,7 +27,9 @@ import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.TicketMapper;
 import com.femcoders.tico.repository.LabelRepository;
@@ -174,16 +178,100 @@ class TicketServiceImplTest {
     }
 
     @Test
-    void whenCloseTicket_alreadyClosed_thenReturnsWithoutSaving() {
+    void whenCloseTicket_alreadyClosed_thenThrowsConflictAndDoesNothing() {
         ticket.setAssignedTo(admin);
         ticket.setStatus(TicketStatus.CLOSED);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
         when(authService.getAuthenticatedUser()).thenReturn(admin);
-        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.closeTicket(1L, null);
+        assertThrows(ConflictException.class, () -> ticketService.closeTicket(1L, "otra vez"));
 
         verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenCloseTicket_notClosed_thenSendsClosedEmailAndNotification() {
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.closeTicket(1L, "Resuelto");
+
+        verify(eventPublisher).publishEvent(any(TicketEmailEvent.class));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L), anyString());
+    }
+
+    @ParameterizedTest
+    @EnumSource(TicketStatus.class)
+    void whenChangeStatus_onClosedTicket_thenThrowsConflictAndDoesNothing(TicketStatus requested) {
+        ticket.setAssignedTo(admin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(ConflictException.class, () -> ticketService.changeStatus(1L, requested));
+
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenChangePriority_onClosedTicket_thenThrowsConflictAndDoesNothing() {
+        ticket.setAssignedTo(admin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(ConflictException.class,
+                () -> ticketService.changePriority(1L, TicketPriority.HIGH));
+
+        assertEquals(TicketPriority.MEDIUM, ticket.getPriority());
+        verify(ticketRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void whenChangeStatus_onClosedTicketWithOtherAdmin_thenStillBadRequest() {
+        User otherAdmin = new User();
+        otherAdmin.setId(99L);
+        ticket.setAssignedTo(otherAdmin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(BadRequestException.class,
+                () -> ticketService.changeStatus(1L, TicketStatus.OPEN));
+    }
+
+    @Test
+    void whenReopenedAfterClose_thenChangesWorkAgainAndCloseSetsNewClosedAt() {
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.closeTicket(1L, "Resuelto");
+        assertNotNull(ticket.getClosedAt());
+        ticketService.reopenTicket(1L);
+        assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
+        assertNull(ticket.getClosedAt());
+
+        ticketService.changeStatus(1L, TicketStatus.OPEN);
+        ticketService.changePriority(1L, TicketPriority.HIGH);
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        assertEquals(TicketPriority.HIGH, ticket.getPriority());
+
+        ticketService.closeTicket(1L, "Resuelto de nuevo");
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertNotNull(ticket.getClosedAt());
     }
 
     @Test

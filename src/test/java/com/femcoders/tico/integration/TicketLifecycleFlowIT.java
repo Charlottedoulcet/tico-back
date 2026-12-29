@@ -125,12 +125,26 @@ class TicketLifecycleFlowIT {
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         assertNotNull(ticket.getClosedAt());
         assertEquals("Problema resuelto: cuenta restablecida.", ticket.getClosingMessage());
+        java.time.LocalDateTime closedAt = ticket.getClosedAt();
+
+        mockMvc.perform(patch("/api/tickets/{id}/close", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CloseTicketRequest("Segundo cierre"))))
+                .andExpect(status().isConflict());
+
+        ticketRepository.flush();
+        ticket = ticketRepository.findById(ticketId).orElseThrow();
+        assertEquals(TicketStatus.CLOSED, ticket.getStatus());
+        assertEquals(closedAt, ticket.getClosedAt());
+        assertEquals("Problema resuelto: cuenta restablecida.", ticket.getClosingMessage());
 
       
         mockMvc.perform(patch("/api/tickets/{id}/reopen", ticketId)
                 .header("Authorization", "Bearer " + employeeToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.closedAt").doesNotExist());
 
         ticketRepository.flush();
         ticket = ticketRepository.findById(ticketId).orElseThrow();

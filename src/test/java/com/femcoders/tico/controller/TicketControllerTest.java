@@ -2,6 +2,8 @@ package com.femcoders.tico.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
 import java.util.Set;
@@ -16,7 +18,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.femcoders.tico.dto.request.AssignAdminRequest;
 import com.femcoders.tico.dto.request.ChangePriorityRequest;
@@ -26,6 +31,9 @@ import com.femcoders.tico.dto.request.TicketCreateRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
+import com.femcoders.tico.exception.ConflictException;
+import com.femcoders.tico.exception.ExceptionResponseBuilder;
+import com.femcoders.tico.exception.GlobalExceptionHandler;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.service.TicketService;
 
@@ -180,5 +188,28 @@ class TicketControllerTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> ticketController.getTicketById(99L));
+    }
+
+    @Test
+    void whenClosedTicketIsChanged_thenEndpointsReturn409() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(ticketController)
+                .setControllerAdvice(new GlobalExceptionHandler(new ExceptionResponseBuilder()))
+                .build();
+        when(ticketService.changeStatus(1L, TicketStatus.OPEN))
+                .thenThrow(new ConflictException("El ticket está cerrado"));
+        when(ticketService.changePriority(1L, TicketPriority.HIGH))
+                .thenThrow(new ConflictException("El ticket está cerrado"));
+        when(ticketService.closeTicket(1L, "Otra vez"))
+                .thenThrow(new ConflictException("El ticket está cerrado"));
+
+        mockMvc.perform(patch("/api/tickets/1/status").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"OPEN\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(patch("/api/tickets/1/priority").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"priority\":\"HIGH\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(patch("/api/tickets/1/close").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"closingMessage\":\"Otra vez\"}"))
+                .andExpect(status().isConflict());
     }
 }
