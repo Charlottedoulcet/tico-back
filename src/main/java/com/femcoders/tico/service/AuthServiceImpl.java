@@ -1,6 +1,5 @@
 package com.femcoders.tico.service;
 
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 
 import org.springframework.security.authentication.BadCredentialsException;
@@ -22,7 +21,6 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
-import com.femcoders.tico.security.UserDetail;
 import com.femcoders.tico.utils.EmailMaskingUtils;
 
 import lombok.RequiredArgsConstructor;
@@ -33,9 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final String RESET_REQUEST_KEY_PREFIX = "reset-request ";
-    private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;
     private final ActivationTokenRepository tokenRepository;
@@ -43,6 +39,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final RateLimiterService rateLimiterService;
     private final EntityManager entityManager;
+    private final ActivationService activationService;
 
     @Override
     public User getAuthenticatedUser() {
@@ -54,20 +51,6 @@ public class AuthServiceImpl implements AuthService {
         String email = authentication.getPrincipal().toString();
         return userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
-    }
-
-    @Override
-    public User getOptionalAuthenticatedUser() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-        if (authentication != null &&
-                authentication.isAuthenticated() &&
-                authentication.getPrincipal() instanceof UserDetail) {
-
-            UserDetail userDetail = (UserDetail) authentication.getPrincipal();
-            return userRepository.findById(userDetail.getUser().getId()).orElse(null);
-        }
-        return null;
     }
 
     @Override
@@ -92,13 +75,7 @@ public class AuthServiceImpl implements AuthService {
 
         tokenRepository.invalidatePendingTokens(user.getId(), TokenType.RESET);
 
-        String code = generateCode();
-        ActivationToken token = new ActivationToken();
-        token.setUser(user);
-        token.setCode(passwordEncoder.encode(code));
-        token.setType(TokenType.RESET);
-        token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
-        tokenRepository.save(token);
+        String code = activationService.generateCodeAndSaveToken(user, TokenType.RESET);
 
         try {
             emailService.sendResetEmail(user.getEmail(), user.getName(), code);
@@ -122,7 +99,7 @@ public class AuthServiceImpl implements AuthService {
             throw new ResourceNotFoundException("Token de reset", "email", dto.email());
         }
 
-        if (token.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
+        if (token.getFailedAttempts() >= ActivationService.MAX_FAILED_ATTEMPTS) {
             throw new RateLimitException(
                     "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
         }
@@ -145,14 +122,5 @@ public class AuthServiceImpl implements AuthService {
         // Invalidates every token issued before the reset.
         userRepository.save(user);
         userRepository.incrementSessionVersion(user.getId());
-    }
-
-    private String generateCode() {
-        SecureRandom random = new SecureRandom();
-        StringBuilder sb = new StringBuilder(6);
-        for (int i = 0; i < 6; i++) {
-            sb.append(CHARS.charAt(random.nextInt(CHARS.length())));
-        }
-        return sb.toString();
     }
 }

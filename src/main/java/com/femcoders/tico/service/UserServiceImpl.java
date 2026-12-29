@@ -215,51 +215,53 @@ public class UserServiceImpl implements UserService {
         }
 
         if (isCurrentlyActive) {
-            if (user.getRoles().contains(UserRole.ADMIN)) {
-                List<Ticket> assignedTickets = ticketRepository.findByAssignedToIdAndStatusNot(id, TicketStatus.CLOSED);
-                List<Ticket> createdTickets = ticketRepository.findByCreatedByIdAndStatusNot(id, TicketStatus.CLOSED);
-
-                if (!assignedTickets.isEmpty() || !createdTickets.isEmpty()) {
-                    if (reassignEmail == null || reassignEmail.isBlank()) {
-                        throw new ConflictException(
-                                "El administrador tiene tickets activos. Proporciona un email para reasignarlos.");
-                    }
-                    User newOwner = userRepository.findByEmailIgnoreCase(reassignEmail)
-                            .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
-                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
-                            || !newOwner.getRoles().contains(UserRole.ADMIN)) {
-                        throw new BadRequestException("El usuario destino debe ser un administrador activo.");
-                    }
-                    assignedTickets.forEach(t -> {
-                        t.setAssignedTo(newOwner);
-                        notificationService.create(t.getId(), currentUser, newOwner.getId(),
-                                "Se te ha asignado el ticket: " + t.getEmailSubject());
-                    });
-                    createdTickets.forEach(t -> {
-                        t.setCreatedBy(newOwner);
-                        notificationService.create(t.getId(), currentUser, newOwner.getId(),
-                                "Se te ha transferido el ticket: " + t.getEmailSubject());
-                    });
-                }
-            } else {
-                if (reassignEmail != null && !reassignEmail.isBlank()) {
-                    User newOwner = userRepository.findByEmailIgnoreCase(reassignEmail)
-                            .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
-                    if (!Boolean.TRUE.equals(newOwner.getIsActive()) || Boolean.TRUE.equals(newOwner.getDeactivated())
-                            || !newOwner.getRoles().contains(UserRole.EMPLOYEE)) {
-                        throw new BadRequestException("El usuario destino debe ser un empleado activo.");
-                    }
-                    List<Ticket> createdTickets = ticketRepository.findByCreatedByIdAndStatusNot(id, TicketStatus.CLOSED);
-                    createdTickets.forEach(t -> {
-                        t.setCreatedBy(newOwner);
-                        notificationService.create(t.getId(), currentUser, newOwner.getId(),
-                                "Se te ha transferido el ticket: " + t.getEmailSubject());
-                    });
-                }
-            }
+            boolean targetIsAdmin = user.getRoles().contains(UserRole.ADMIN);
+            moveOpenTickets(currentUser, id, reassignEmail,
+                    targetIsAdmin ? UserRole.ADMIN : UserRole.EMPLOYEE,
+                    targetIsAdmin ? "El usuario destino debe ser un administrador activo."
+                            : "El usuario destino debe ser un empleado activo.");
         }
 
         user.setDeactivated(isCurrentlyActive);
         return userMapper.toResponseDTO(userRepository.save(user));
+    }
+
+    // An admin with open tickets (assigned or created) must hand them over; an employee may hand over the
+    // open tickets they created. The new owner must be an active user with the same role.
+    private void moveOpenTickets(User currentUser, Long id, String reassignEmail, UserRole targetRole,
+            String wrongTargetMessage) {
+        boolean isAdmin = targetRole == UserRole.ADMIN;
+        boolean hasReassignEmail = reassignEmail != null && !reassignEmail.isBlank();
+        if (!isAdmin && !hasReassignEmail) {
+            return;
+        }
+
+        List<Ticket> assignedTickets = isAdmin
+                ? ticketRepository.findByAssignedToIdAndStatusNot(id, TicketStatus.CLOSED)
+                : List.of();
+        List<Ticket> createdTickets = ticketRepository.findByCreatedByIdAndStatusNot(id, TicketStatus.CLOSED);
+        if (isAdmin && assignedTickets.isEmpty() && createdTickets.isEmpty()) {
+            return;
+        }
+        if (!hasReassignEmail) {
+            throw new ConflictException(
+                    "El administrador tiene tickets activos. Proporciona un email para reasignarlos.");
+        }
+
+        User newOwner = userRepository.findByEmailIgnoreCase(reassignEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", reassignEmail));
+        if (!ServiceRules.isActiveUser(newOwner) || !newOwner.getRoles().contains(targetRole)) {
+            throw new BadRequestException(wrongTargetMessage);
+        }
+        assignedTickets.forEach(t -> {
+            t.setAssignedTo(newOwner);
+            notificationService.create(t.getId(), currentUser, newOwner.getId(),
+                    "Se te ha asignado el ticket: " + t.getEmailSubject());
+        });
+        createdTickets.forEach(t -> {
+            t.setCreatedBy(newOwner);
+            notificationService.create(t.getId(), currentUser, newOwner.getId(),
+                    "Se te ha transferido el ticket: " + t.getEmailSubject());
+        });
     }
 }

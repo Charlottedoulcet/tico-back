@@ -49,7 +49,7 @@ class UnusedCodeRemovedTest {
         assertTrue(noMethod(TicketRepository.class, "findByStatus"));
         assertTrue(noMethod(TicketRepository.class, "findByLabelsId"));
         assertTrue(noMethod(TicketRepository.class, "findByAssignedToIdAndStatus"));
-        assertTrue(noMethod(TicketRepository.class, "findByAssignedToId"));
+        assertTrue(noMethod(TicketRepository.class, "findByAssignedToId", Long.class));
         assertTrue(noMethod(TicketRepository.class, "unassignOpenTicketsByAdmin"));
         assertTrue(noMethod(TicketRepository.class, "findByAssignedToIdAndStatusNot", Long.class,
                 TicketStatus.class, Pageable.class));

@@ -31,7 +31,11 @@ public class EmailTemplateBuilder {
     }
 
     public String cta(String label) {
-        return "<a href='" + frontendUrl + "' style='display:inline-block;margin-top:24px;" +
+        return button(frontendUrl, label, 24);
+    }
+
+    public String button(String href, String label, int marginTop) {
+        return "<a href='" + href + "' style='display:inline-block;margin-top:" + marginTop + "px;" +
                 "padding:12px 28px;background:#f28a2e;color:#ffffff;text-decoration:none;" +
                 "border-radius:6px;font-weight:600;font-size:15px;'>" + label + "</a>";
     }

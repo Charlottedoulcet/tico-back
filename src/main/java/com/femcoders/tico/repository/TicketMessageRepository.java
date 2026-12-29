@@ -22,8 +22,6 @@ public interface TicketMessageRepository extends JpaRepository<TicketMessage, Lo
 
     public long countByRecipientIdAndIsReadFalse(Long recipientId);
 
-    public Page<TicketMessage> findByRecipientIdOrderByCreatedAtDesc(Long recipientId, Pageable pageable);
-
     public Page<TicketMessage> findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(Long recipientId, Pageable pageable);
 
     @Modifying

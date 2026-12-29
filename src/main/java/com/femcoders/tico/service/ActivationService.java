@@ -6,6 +6,8 @@ import com.femcoders.tico.enums.TokenType;
 
 public interface ActivationService {
 
+  int MAX_FAILED_ATTEMPTS = 5;
+
   public void activateAccount(ActivationRequest dto);
 
   public void resendCode(String email);
