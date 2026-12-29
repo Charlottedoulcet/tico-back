@@ -325,7 +325,7 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 ./mvnw test
 ```
 
-`PostgresMigrationIT` necesita **Docker en ejecución**: levanta un PostgreSQL real con Testcontainers. Sin Docker, ese test falla.
+`PostgresMigrationIT` necesita **Docker en ejecución**: levanta un PostgreSQL real con Testcontainers. Sin Docker, ese test falla. Para saltarlo (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
 
 ---
 

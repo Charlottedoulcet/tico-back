@@ -7,6 +7,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * the application with Hibernate ddl-auto=validate, so the scripts must match the entities.
  * Image tag: postgres:16-alpine (assumed production major version).
  */
+@Tag("docker")
 @Testcontainers
 @SpringBootTest(properties = {
         "spring.flyway.enabled=true",

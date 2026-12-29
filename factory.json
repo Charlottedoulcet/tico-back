@@ -8,7 +8,7 @@
       ],
       "setup": [],
       "checks": {
-        "test": "./mvnw -B verify"
+        "test": "./mvnw -B verify -DexcludedGroups=docker"
       },
       "serve": "SERVER_PORT={port} ./mvnw -B spring-boot:run"
     }
