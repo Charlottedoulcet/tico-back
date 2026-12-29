@@ -27,8 +27,9 @@ public class RateLimiterService {
   private static final String LOGIN_IP_PREFIX = "login-ip:";
   private static final String EMAIL_ADDRESS_PREFIX = "email-address:";
   private static final String EMAIL_USAGE_PREFIX = "email-usage:";
-  // The only prefixes callers add to an email. "|" is legal inside an email, so never split on it.
-  private static final String REQUEST_PREFIX = "^(reset|resend)-request\\|";
+  // The only prefixes callers add to an email. They end with a space, which an unquoted email cannot
+  // contain, so a prefixed key never equals a real address.
+  private static final String REQUEST_PREFIX = "^(reset|resend)-request ";
   private static final int NO_LIMIT = Integer.MAX_VALUE - 1;
 
   private record Counter(int count, Instant windowEnd) {
@@ -51,7 +52,7 @@ public class RateLimiterService {
    * minutes), so one machine cannot create counters without limit. The cost is one slot per address and
    * email, whatever keys of that email already exist, so it does not reveal which counters are in use.
    */
-  public boolean tryConsume(String key) {
+  public synchronized boolean tryConsume(String key) {
     String address = currentAddress();
     if (address != null) {
       String usage = EMAIL_USAGE_PREFIX + address + "|" + key.replaceFirst(REQUEST_PREFIX, "");

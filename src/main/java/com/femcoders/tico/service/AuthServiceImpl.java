@@ -34,7 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 public class AuthServiceImpl implements AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
-    private static final String RESET_REQUEST_KEY_PREFIX = "reset-request|";
+    private static final String RESET_REQUEST_KEY_PREFIX = "reset-request ";
     private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;

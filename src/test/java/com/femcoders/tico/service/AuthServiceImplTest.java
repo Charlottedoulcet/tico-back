@@ -67,7 +67,7 @@ class AuthServiceImplTest {
         mockUser.setPasswordHash("hashedPassword");
 
         SecurityContextHolder.setContext(securityContext);
-        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request|"))).thenReturn(true);
+        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request "))).thenReturn(true);
     }
 
     @Test
@@ -350,7 +350,7 @@ class AuthServiceImplTest {
 
     @Test
     void requestReset_debeLimitarAntesDeBuscarUsuario_conCuotaPropia() {
-        when(rateLimiterService.tryConsume("reset-request|ghost@test.com")).thenReturn(false);
+        when(rateLimiterService.tryConsume("reset-request ghost@test.com")).thenReturn(false);
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("Ghost@Test.com"));
 

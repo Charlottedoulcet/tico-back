@@ -29,7 +29,7 @@ import com.femcoders.tico.utils.EmailMaskingUtils;
 public class ActivationServiceImpl implements ActivationService {
 
   private static final int MAX_FAILED_ATTEMPTS = 5;
-  private static final String RESEND_KEY_PREFIX = "resend-request|";
+  private static final String RESEND_KEY_PREFIX = "resend-request ";
   private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   private final ActivationTokenRepository tokenRepository;
