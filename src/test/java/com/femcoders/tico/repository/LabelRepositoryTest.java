@@ -57,6 +57,22 @@ class LabelRepositoryTest {
     }
 
     @Test
+    void existsByNameIgnoreCaseAndIdNot_ShouldReturnTrue_WhenAnotherLabelHasName() {
+
+        boolean exists = labelRepository.existsByNameIgnoreCaseAndIdNot("SOFTWARE", mockLabel.getId() + 1);
+
+        assertTrue(exists);
+    }
+
+    @Test
+    void existsByNameIgnoreCaseAndIdNot_ShouldReturnFalse_WhenOnlyOwnLabelHasName() {
+
+        boolean exists = labelRepository.existsByNameIgnoreCaseAndIdNot("software", mockLabel.getId());
+
+        assertFalse(exists);
+    }
+
+    @Test
     void findByNameContainingIgnoreCase_ShouldReturnMatchingLabels() {
 
         List<Label> result = labelRepository.findByNameContainingIgnoreCase("soft");

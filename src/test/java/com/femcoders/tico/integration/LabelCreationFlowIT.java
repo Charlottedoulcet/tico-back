@@ -106,7 +106,7 @@ class LabelCreationFlowIT {
     }
 
     @Test
-    void createLabel_withDuplicateName_returns500() throws Exception {
+    void createLabel_withDuplicateNameDifferingInCase_returns409AndSavesNothing() throws Exception {
         User admin = saveUser("admin3@test.com", UserRole.ADMIN);
         String token = jwtTokenService.createToken(
                 admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
@@ -116,13 +116,16 @@ class LabelCreationFlowIT {
         existing.setColor("#000000");
         labelRepository.save(existing);
 
-        LabelRequest dto = new LabelRequest("Duplicado", "#111111");
+        LabelRequest dto = new LabelRequest("DUPLICADO", "#111111");
 
         mockMvc.perform(post("/api/labels")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto)))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensaje").value("Ya existe una etiqueta con ese nombre."));
+
+        assertEquals(1, labelRepository.findByNameContainingIgnoreCase("Duplicado").size());
     }
 
     private User saveUser(String email, UserRole role) {

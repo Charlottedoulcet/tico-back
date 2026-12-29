@@ -103,4 +103,17 @@ class UserRepositoryTest {
 
         assertEquals(1L, count);
     }
+
+    @Test
+    void existsByEmail_returnsTrueOnlyForExistingEmail() {
+        assertTrue(userRepository.existsByEmail("admin@test.com"));
+        assertFalse(userRepository.existsByEmail("nadie@test.com"));
+    }
+
+    @Test
+    void existsByEmailAndIdNot_excludesGivenId() {
+        assertTrue(userRepository.existsByEmailAndIdNot("admin@test.com", employeeUser.getId()));
+        assertFalse(userRepository.existsByEmailAndIdNot("admin@test.com", adminUser.getId()));
+        assertFalse(userRepository.existsByEmailAndIdNot("nadie@test.com", adminUser.getId()));
+    }
 }

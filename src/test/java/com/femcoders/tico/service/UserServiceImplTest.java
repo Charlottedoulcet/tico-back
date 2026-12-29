@@ -219,6 +219,35 @@ class UserServiceImplTest {
     }
 
     @Test
+    void createUser_whenEmailAlreadyUsed_throwsConflictAndSavesNothing() {
+        when(userRepository.existsByEmail("ana@tico.com")).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.createUser(createRequest));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(activationService, emailService);
+    }
+
+    @Test
+    void updateUser_whenEmailBelongsToAnotherUser_throwsConflictAndSavesNothing() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "otro@tico.com", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByEmailAndIdNot("otro@tico.com", 1L)).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userMapper, never()).updateEntity(any(), any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void toggleUserActive_whenDeactivatingOwnAccount_throwsBadRequestException() {
         User currentUser = new User();
         currentUser.setId(1L);
