@@ -40,7 +40,7 @@ import jakarta.persistence.EntityManager;
 class TicketListQueryCountTest {
 
     private static final int MAX_PAGE = 100;
-    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null);
+    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null, null);
 
     @MockitoBean private AuthService authService;
     @MockitoBean private NotificationService notificationService;

@@ -52,7 +52,7 @@ class TicketControllerTest {
     @InjectMocks
     private TicketController ticketController;
 
-    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null);
+    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null, null);
 
     private TicketResponse ticketResponse;
 
@@ -86,7 +86,7 @@ class TicketControllerTest {
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
         when(ticketService.getAllTickets(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(null, null, null, null, null, pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(null, null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(1, result.getBody().getContent().size());
@@ -99,7 +99,7 @@ class TicketControllerTest {
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
         when(ticketService.getTicketsByUser(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(null, null, null, null, null, pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(null, null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
     }

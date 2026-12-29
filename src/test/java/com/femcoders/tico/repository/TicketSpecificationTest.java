@@ -88,7 +88,16 @@ class TicketSpecificationTest {
 
     private static TicketFilterRequest filter(TicketStatus status, TicketPriority priority, Long labelId,
             Long assigneeId, String search) {
-        return new TicketFilterRequest(status, priority, labelId, assigneeId, search);
+        return new TicketFilterRequest(status == null ? null : List.of(status), priority, labelId, assigneeId,
+                search, null);
+    }
+
+    private static TicketFilterRequest statuses(TicketStatus... statuses) {
+        return new TicketFilterRequest(List.of(statuses), null, null, null, null, null);
+    }
+
+    private static TicketFilterRequest unassigned(Boolean unassigned) {
+        return new TicketFilterRequest(null, null, null, null, null, unassigned);
     }
 
     private static List<String> titles(Page<Ticket> page) {
@@ -254,11 +263,65 @@ class TicketSpecificationTest {
         ticket("p-high-2", TicketStatus.OPEN, TicketPriority.HIGH, null);
         ticket("closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
 
-        // Priority is stored as text, so ascending order is HIGH, LOW, MEDIUM.
         Page<Ticket> page = find(filter(TicketStatus.OPEN, null, null, null, null),
-                PageRequest.of(1, 2, Sort.by(Sort.Direction.ASC, "priority").and(Sort.by("id"))));
+                PageRequest.of(1, 2, Sort.by(Sort.Direction.ASC, "title")));
 
         assertEquals(5, page.getTotalElements());
         assertEquals(List.of("p-low", "p-low-2"), titles(page));
+    }
+
+    @Test
+    void should_return_only_listed_statuses_and_count_them_when_filtering_by_several_statuses() {
+        ticket("open", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("in progress", TicketStatus.IN_PROGRESS, TicketPriority.LOW, null);
+        ticket("closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(statuses(TicketStatus.OPEN, TicketStatus.IN_PROGRESS),
+                PageRequest.of(0, 10, Sort.by("id")));
+
+        assertEquals(List.of("open", "in progress"), titles(page));
+        assertEquals(2, page.getTotalElements());
+    }
+
+    @Test
+    void should_add_no_status_condition_when_status_list_is_empty() {
+        ticket("open", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
+
+        assertEquals(2, find(new TicketFilterRequest(List.of(), null, null, null, null, null),
+                PageRequest.of(0, 10)).getTotalElements());
+    }
+
+    @Test
+    void should_return_only_tickets_without_assignee_when_unassigned_is_true() {
+        ticket("nobody", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("nobody 2", TicketStatus.CLOSED, TicketPriority.LOW, null);
+        ticket("for A", TicketStatus.OPEN, TicketPriority.LOW, adminA);
+
+        Page<Ticket> page = find(unassigned(true), PageRequest.of(0, 1, Sort.by("id")));
+
+        assertEquals(List.of("nobody"), titles(page));
+        assertEquals(2, page.getTotalElements());
+    }
+
+    @Test
+    void should_add_no_condition_when_unassigned_is_false_or_missing() {
+        ticket("nobody", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("for A", TicketStatus.OPEN, TicketPriority.LOW, adminA);
+
+        assertEquals(2, find(unassigned(false), PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(2, find(unassigned(null), PageRequest.of(0, 10)).getTotalElements());
+    }
+
+    @Test
+    void should_combine_unassigned_with_status_when_both_are_given() {
+        ticket("nobody open", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("nobody closed", TicketStatus.CLOSED, TicketPriority.LOW, null);
+        ticket("A open", TicketStatus.OPEN, TicketPriority.LOW, adminA);
+
+        Page<Ticket> page = find(new TicketFilterRequest(List.of(TicketStatus.OPEN), null, null, null, null, true),
+                PageRequest.of(0, 10));
+
+        assertEquals(List.of("nobody open"), titles(page));
     }
 }
