@@ -196,13 +196,40 @@ class SessionCookieIT {
                     .andExpect(jsonPath("$.userId").value(user.getId()))
                     .andExpect(jsonPath("$.name").value("Test User"))
                     .andExpect(jsonPath("$.email").value("c9@test.com"))
-                    .andExpect(jsonPath("$.roles[0]").exists())
+                    .andExpect(jsonPath("$.roles.length()").value(1))
+                    .andExpect(jsonPath("$.roles[0]").value("ROLE_EMPLOYEE"))
                     .andExpect(jsonPath("$.password").doesNotExist())
                     .andExpect(jsonPath("$.passwordHash").doesNotExist())
                     .andExpect(jsonPath("$.token").doesNotExist());
         }
         mockMvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/auth/me").cookie(new Cookie(COOKIE, "garbage")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void should_let_public_endpoint_work_when_session_cookie_is_revoked_and_still_refuse_protected_ones()
+            throws Exception {
+        saveUser("c10@test.com");
+        String jwt = loginJwt("c10@test.com", "10.2.0.10");
+        userRepository.incrementSessionVersion(userRepository.findByEmailIgnoreCase("c10@test.com").orElseThrow().getId());
+        entityManager.clear();
+
+        mockMvc.perform(post("/api/auth/password/request").cookie(new Cookie(COOKIE, jwt))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"nobody@test.com\"}"))
+                .andExpect(status().isOk());
+        MockHttpServletResponse refused = mockMvc.perform(get("/api/notifications").cookie(new Cookie(COOKIE, jwt)))
+                .andExpect(status().isUnauthorized()).andReturn().getResponse();
+        assertThat(refused.getErrorMessage()).isEqualTo("Token no válido o expirado");
+    }
+
+    @Test
+    void should_return_401_when_request_has_two_session_cookies() throws Exception {
+        saveUser("c11@test.com");
+        String jwt = loginJwt("c11@test.com", "10.2.0.11");
+
+        mockMvc.perform(get("/api/notifications").cookie(new Cookie(COOKIE, jwt), new Cookie(COOKIE, jwt)))
                 .andExpect(status().isUnauthorized());
     }
 
