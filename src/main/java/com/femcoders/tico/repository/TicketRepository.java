@@ -1,5 +1,6 @@
 package com.femcoders.tico.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
@@ -17,7 +18,9 @@ import com.femcoders.tico.enums.TicketStatus;
 @Repository
 public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecificationExecutor<Ticket> {
 
-        // Labels are a collection: they are batch-loaded (see Ticket.labels), never join-fetched with paging.
+        @EntityGraph(attributePaths = { "labels" })
+        List<Ticket> findByIdIn(Collection<Long> ids);
+
         @Override
         @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
         Page<Ticket> findAll(Specification<Ticket> spec, Pageable pageable);

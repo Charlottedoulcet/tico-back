@@ -156,6 +156,16 @@ class TicketSpecificationTest {
     }
 
     @Test
+    void should_search_the_exact_text_including_spaces_when_searching() {
+        ticket("login failed", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("the login failed", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, " login "), PageRequest.of(0, 10));
+
+        assertEquals(List.of("the login failed"), titles(page));
+    }
+
+    @Test
     void should_match_percent_literally_when_searching() {
         ticket("Discount 100% wrong", TicketStatus.OPEN, TicketPriority.LOW, null);
         ticket("Discount 1000 wrong", TicketStatus.OPEN, TicketPriority.LOW, null);
@@ -188,10 +198,11 @@ class TicketSpecificationTest {
     @Test
     void should_return_only_tickets_matching_all_filters_when_combined() {
         ticket("match", TicketStatus.OPEN, TicketPriority.HIGH, adminA, bug);
-        ticket("wrong status", TicketStatus.CLOSED, TicketPriority.HIGH, adminA, bug);
-        ticket("wrong priority", TicketStatus.OPEN, TicketPriority.LOW, adminA, bug);
-        ticket("wrong assignee", TicketStatus.OPEN, TicketPriority.HIGH, adminB, bug);
-        ticket("wrong label", TicketStatus.OPEN, TicketPriority.HIGH, adminA, urgent);
+        ticket("match but wrong status", TicketStatus.CLOSED, TicketPriority.HIGH, adminA, bug);
+        ticket("match but wrong priority", TicketStatus.OPEN, TicketPriority.LOW, adminA, bug);
+        ticket("match but wrong assignee", TicketStatus.OPEN, TicketPriority.HIGH, adminB, bug);
+        ticket("match but wrong label", TicketStatus.OPEN, TicketPriority.HIGH, adminA, urgent);
+        ticket("other title", TicketStatus.OPEN, TicketPriority.HIGH, adminA, bug);
 
         Page<Ticket> page = find(
                 filter(TicketStatus.OPEN, TicketPriority.HIGH, bug.getId(), adminA.getId(), "match"),

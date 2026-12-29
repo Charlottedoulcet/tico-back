@@ -1,5 +1,8 @@
 package com.femcoders.tico.controller;
 
+import java.beans.PropertyEditorSupport;
+
+import org.springframework.beans.propertyeditors.CustomNumberEditor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -9,7 +12,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,6 +46,23 @@ import jakarta.validation.Valid;
 public class TicketController {
 
     private final TicketService ticketsService;
+
+    // A blank value (for example "%20%20") counts as a missing parameter, not as a conversion error.
+    @InitBinder
+    void treatBlankParametersAsMissing(WebDataBinder binder) {
+        binder.registerCustomEditor(Long.class, new CustomNumberEditor(Long.class, true));
+        binder.registerCustomEditor(TicketStatus.class, blankAsNullEnumEditor(TicketStatus.class));
+        binder.registerCustomEditor(TicketPriority.class, blankAsNullEnumEditor(TicketPriority.class));
+    }
+
+    private static <E extends Enum<E>> PropertyEditorSupport blankAsNullEnumEditor(Class<E> type) {
+        return new PropertyEditorSupport() {
+            @Override
+            public void setAsText(String text) {
+                setValue(StringUtils.hasText(text) ? Enum.valueOf(type, text.trim()) : null);
+            }
+        };
+    }
 
     @PostMapping
     public ResponseEntity<TicketResponse> createTicket(

@@ -2,6 +2,7 @@ package com.femcoders.tico.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -125,6 +126,37 @@ class TicketListFiltersWebTest {
         ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
         verify(ticketService).getTicketsByAdmin(filter.capture(), any());
         assertEquals(new TicketFilterRequest(null, TicketPriority.LOW, 9L, null, null), filter.getValue());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void should_treat_blank_parameters_as_missing_when_listing_all_tickets() throws Exception {
+        when(ticketService.getAllTickets(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+
+        mockMvc.perform(get("/api/tickets").param("status", "  ").param("priority", " ")
+                .param("labelId", "  ").param("assigneeId", "").param("search", "  "))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<TicketFilterRequest> filter = ArgumentCaptor.forClass(TicketFilterRequest.class);
+        verify(ticketService).getAllTickets(filter.capture(), any());
+        assertEquals(new TicketFilterRequest(null, null, null, null, "  "), filter.getValue());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void should_treat_blank_parameters_as_missing_when_listing_my_and_assigned_tickets() throws Exception {
+        when(ticketService.getTicketsByUser(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+        when(ticketService.getTicketsByAdmin(any(), any())).thenReturn(new PageImpl<TicketResponse>(List.of()));
+
+        for (String url : List.of("/api/tickets/my-tickets", "/api/tickets/assigned")) {
+            mockMvc.perform(get(url).param("status", "  ").param("priority", " ")
+                    .param("labelId", "  ").param("assigneeId", "  "))
+                    .andExpect(status().isOk());
+        }
+
+        TicketFilterRequest none = new TicketFilterRequest(null, null, null, null, null);
+        verify(ticketService).getTicketsByUser(eq(none), any());
+        verify(ticketService).getTicketsByAdmin(eq(none), any());
     }
 
     @ParameterizedTest

@@ -54,7 +54,7 @@ public final class TicketSpecification {
                 predicates.add(cb.exists(sub));
             }
             if (filter.search() != null && !filter.search().isBlank()) {
-                String pattern = "%" + escape(filter.search().trim().toLowerCase(Locale.ROOT)) + "%";
+                String pattern = "%" + escape(filter.search().toLowerCase(Locale.ROOT)) + "%";
                 predicates.add(cb.like(cb.lower(root.get("title")), pattern, ESCAPE));
             }
             return cb.and(predicates.toArray(new Predicate[0]));

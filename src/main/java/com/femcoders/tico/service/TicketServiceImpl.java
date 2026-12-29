@@ -96,8 +96,8 @@ public class TicketServiceImpl implements TicketService {
         @Override
         @Transactional(readOnly = true)
         public Page<TicketResponse> getAllTickets(TicketFilterRequest filter, Pageable pageable) {
-                return ticketsRepository.findAll(TicketSpecification.withFilters(filter), withIdTieBreak(pageable))
-                                .map(ticketMapper::toResponseDTO);
+                return toResponses(
+                                ticketsRepository.findAll(TicketSpecification.withFilters(filter), withIdTieBreak(pageable)));
         }
 
         @Override
@@ -105,20 +105,27 @@ public class TicketServiceImpl implements TicketService {
         public Page<TicketResponse> getTicketsByUser(TicketFilterRequest filter, Pageable pageable) {
                 User user = authService.getAuthenticatedUser();
                 // The base condition comes first; filters are added on top and can only narrow it.
-                return ticketsRepository.findAll(
+                return toResponses(ticketsRepository.findAll(
                                 TicketSpecification.createdBy(user.getId()).and(TicketSpecification.withFilters(filter)),
-                                withIdTieBreak(pageable))
-                                .map(ticketMapper::toResponseDTO);
+                                withIdTieBreak(pageable)));
         }
 
         @Override
         @Transactional(readOnly = true)
         public Page<TicketResponse> getTicketsByAdmin(TicketFilterRequest filter, Pageable pageable) {
                 User admin = authService.getAuthenticatedUser();
-                return ticketsRepository.findAll(
+                return toResponses(ticketsRepository.findAll(
                                 TicketSpecification.assignedTo(admin.getId()).and(TicketSpecification.withFilters(filter)),
-                                withIdTieBreak(pageable))
-                                .map(ticketMapper::toResponseDTO);
+                                withIdTieBreak(pageable)));
+        }
+
+        // Labels are a collection, so they are not fetched in the paged query (that would page in memory).
+        // One extra query loads them for the ids of the page, into the same persistence context.
+        private Page<TicketResponse> toResponses(Page<Ticket> page) {
+                if (page.hasContent()) {
+                        ticketsRepository.findByIdIn(page.getContent().stream().map(Ticket::getId).toList());
+                }
+                return page.map(ticketMapper::toResponseDTO);
         }
 
         // Equal sort values would otherwise give an unstable order across pages.
