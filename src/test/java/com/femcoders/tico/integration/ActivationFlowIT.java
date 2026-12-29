@@ -49,17 +49,47 @@ class ActivationFlowIT {
 
     @MockitoBean private EmailService emailService;
 
+    // The limiter caps new counters per remote address, so each request comes from its own address.
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_ADDRESS =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor freshAddress() {
+        return request -> {
+            int n = NEXT_ADDRESS.incrementAndGet();
+            request.setRemoteAddr("10." + (n >> 16 & 255) + "." + (n >> 8 & 255) + "." + (n & 255));
+            return request;
+        };
+    }
+
     private void resend(String email, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().is(expectedStatus));
     }
 
+    private void resendEmptyOk(String email) throws Exception {
+        mockMvc.perform(post("/api/activation/resend")
+                        .with(csrf()).with(freshAddress())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+    }
+
+    private void requestResetEmptyOk(String email) throws Exception {
+        mockMvc.perform(post("/api/auth/password/request")
+                        .with(csrf()).with(freshAddress())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+    }
+
     private void requestReset(String email, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/auth/password/request")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().is(expectedStatus));
@@ -105,7 +135,7 @@ class ActivationFlowIT {
         saveToken(user, "OLD123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(30));
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"maria@test.com\"}"))
                 .andExpect(status().isOk());
@@ -196,7 +226,7 @@ class ActivationFlowIT {
         }
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"lock3@test.com\"}"))
                 .andExpect(status().isOk());
@@ -218,7 +248,7 @@ class ActivationFlowIT {
         long tokensBefore = tokenRepository.count();
 
         mockMvc.perform(post("/api/activation/resend")
-                        .with(csrf())
+                        .with(csrf()).with(freshAddress())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"flood@test.com\"}"))
                 .andExpect(status().isTooManyRequests())
@@ -226,6 +256,24 @@ class ActivationFlowIT {
 
         verify(emailService, times(3)).sendActivationEmail(anyString(), anyString(), anyString());
         assertEquals(tokensBefore, tokenRepository.count());
+    }
+
+    @Test
+    void resendCode_fourthRequestForUnknownEmail_returns429LikeAnExistingOne() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            resendEmptyOk("nobody-flood@test.com");
+        }
+
+        resend("nobody-flood@test.com", 429);
+    }
+
+    @Test
+    void requestReset_fourthRequestForUnknownEmail_returns429LikeAnExistingOne() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            requestResetEmptyOk("nobody-reset@test.com");
+        }
+
+        requestReset("nobody-reset@test.com", 429);
     }
 
     @Test
@@ -251,24 +299,151 @@ class ActivationFlowIT {
         activate("mixed@test.com", fresh.getCode(), 200);
         assertTrue(userRepository.findById(user.getId()).orElseThrow().getIsActive());
 
-        requestReset("mixed@test.com", 200);
-        requestReset("mixed@test.com", 429);
+        requestResetEmptyOk("mixed@test.com");
+        requestResetEmptyOk("mixed@test.com");
 
         verify(emailService, times(2)).sendActivationEmail(anyString(), anyString(), anyString());
         verify(emailService, times(1)).sendResetEmail(anyString(), anyString(), anyString());
     }
 
     @Test
-    void requestReset_forInactiveAccount_doesNotConsumeTheActivationResendAllowance() throws Exception {
+    void requestReset_forInactiveOrUnknownEmail_doesNotConsumeTheActivationResendAllowance() throws Exception {
         saveUser("victim@test.com", false);
         for (int i = 0; i < 3; i++) {
-            requestReset("victim@test.com", 400);
+            requestResetEmptyOk("victim@test.com");
         }
         // The request limit is taken before the lookup, so even an inactive or unknown email is refused.
         requestReset("victim@test.com", 429);
-        requestReset("ghost@test.com", 404);
+        requestResetEmptyOk("ghost@test.com");
 
         resend("victim@test.com", 200);
+        verify(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+    }
+
+    private int freshEmailsAllowedFromOneAddress(String address, String prefix, boolean existing, String path)
+            throws Exception {
+        int allowed = 0;
+        for (int i = 0; i < 40; i++) {
+            String email = prefix + i + "@test.com";
+            if (existing) {
+                saveUser(email, path.contains("password"));
+            }
+            int status = mockMvc.perform(post(path)
+                            .with(csrf())
+                            .with(request -> {
+                                request.setRemoteAddr(address);
+                                return request;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"" + email + "\"}"))
+                    .andReturn().getResponse().getStatus();
+            if (status == 429) {
+                break;
+            }
+            allowed++;
+        }
+        return allowed;
+    }
+
+    @Test
+    void resendAndReset_fromOneAddress_consumeTheSameAddressAllowanceForEligibleAndUnknownEmails() throws Exception {
+        assertEquals(
+                freshEmailsAllowedFromOneAddress("172.16.0.1", "res-real", true, "/api/activation/resend"),
+                freshEmailsAllowedFromOneAddress("172.16.0.2", "res-ghost", false, "/api/activation/resend"));
+        assertEquals(
+                freshEmailsAllowedFromOneAddress("172.16.0.3", "rst-real", true, "/api/auth/password/request"),
+                freshEmailsAllowedFromOneAddress("172.16.0.4", "rst-ghost", false, "/api/auth/password/request"));
+    }
+
+    private int postFromAddress(String address, String path, String email) throws Exception {
+        return mockMvc.perform(post(path)
+                        .with(csrf())
+                        .with(request -> {
+                            request.setRemoteAddr(address);
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private int freshEmailsAllowedAfter(String address, String path, String probedEmail, String prefix) throws Exception {
+        for (int i = 0; i < 19; i++) {
+            assertEquals(200, postFromAddress(address, path, prefix + "fill" + i + "@test.com"));
+        }
+        assertEquals(200, postFromAddress(address, path, probedEmail));
+        int allowed = 0;
+        while (allowed < 40 && postFromAddress(address, path, prefix + "after" + allowed + "@test.com") != 429) {
+            allowed++;
+        }
+        return allowed;
+    }
+
+    @Test
+    void resendAndReset_fromOneAddress_sameAddressAllowanceWhenTheSharedCounterOrAnotherCaseAlreadyExists()
+            throws Exception {
+        // Resend: an account that got reset emails (shared counter exists) and then became inactive.
+        User wasActive = saveUser("was-active@test.com", true);
+        requestResetEmptyOk("was-active@test.com");
+        verify(emailService).sendResetEmail(anyString(), anyString(), anyString());
+        wasActive.setIsActive(false);
+        userRepository.save(wasActive);
+        assertEquals(
+                freshEmailsAllowedAfter("172.16.1.1", "/api/activation/resend", "was-active@test.com", "ra"),
+                freshEmailsAllowedAfter("172.16.1.2", "/api/activation/resend", "never-was@test.com", "rb"));
+
+        // Reset request: an account that got activation emails and then became active.
+        User wasInactive = saveUser("was-inactive@test.com", false);
+        resendEmptyOk("was-inactive@test.com");
+        verify(emailService).sendActivationEmail(org.mockito.ArgumentMatchers.eq("was-inactive@test.com"), anyString(), anyString());
+        wasInactive.setIsActive(true);
+        userRepository.save(wasInactive);
+        assertEquals(
+                freshEmailsAllowedAfter("172.16.1.3", "/api/auth/password/request", "was-inactive@test.com", "qa"),
+                freshEmailsAllowedAfter("172.16.1.4", "/api/auth/password/request", "never-was2@test.com", "qb"));
+    }
+
+    @Test
+    void resendCode_whenSharedEmailAllowanceIsUsedUp_returns200AndSendsNothing() throws Exception {
+        User user = saveUser("busy@test.com", true);
+        for (int i = 0; i < 3; i++) {
+            requestResetEmptyOk("busy@test.com");
+        }
+        verify(emailService, times(3)).sendResetEmail(anyString(), anyString(), anyString());
+        user.setIsActive(false);
+        userRepository.save(user);
+
+        resendEmptyOk("busy@test.com");
+
+        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
+                "busy@test.com", TokenType.ACTIVATION).isEmpty());
+    }
+
+    @Test
+    void resendAndResetRequest_return200WithEmptyBodyAndSendNothing_forUnknownActiveInactiveAndDeactivatedAccounts()
+            throws Exception {
+        saveUser("inactive-x@test.com", false);
+        saveUser("active-x@test.com", true);
+        User off = saveUser("off-x@test.com", true);
+        off.setDeactivated(true);
+        userRepository.save(off);
+        User offInactive = saveUser("off-y@test.com", false);
+        offInactive.setDeactivated(true);
+        userRepository.save(offInactive);
+
+        resendEmptyOk("ghost-x@test.com");
+        resendEmptyOk("active-x@test.com");
+        resendEmptyOk("off-x@test.com");
+        resendEmptyOk("off-y@test.com");
+        requestResetEmptyOk("ghost-x@test.com");
+        requestResetEmptyOk("inactive-x@test.com");
+        requestResetEmptyOk("off-x@test.com");
+        requestResetEmptyOk("off-y@test.com");
+
+        verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
+        verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
+        assertEquals(0, tokenRepository.count());
     }
 
     @Test
@@ -363,13 +538,13 @@ class ActivationFlowIT {
     }
 
     @Test
-    void resendCode_forDeactivatedUser_returns404LikeUnknownEmailAndSendsNothing() throws Exception {
+    void resendCode_forDeactivatedUser_returns200LikeUnknownEmailAndSendsNothing() throws Exception {
         User user = saveUser("off@test.com", false);
         user.setDeactivated(true);
         userRepository.save(user);
 
-        resend("off@test.com", 404);
-        resend("nobody@test.com", 404);
+        resendEmptyOk("off@test.com");
+        resendEmptyOk("nobody@test.com");
 
         verify(emailService, never()).sendActivationEmail(anyString(), anyString(), anyString());
         assertTrue(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc(
@@ -408,12 +583,12 @@ class ActivationFlowIT {
     }
 
     @Test
-    void requestReset_forDeactivatedUser_returns400AndSendsNothing() throws Exception {
+    void requestReset_forDeactivatedUser_returns200AndSendsNothing() throws Exception {
         User user = saveUser("off3@test.com", true);
         user.setDeactivated(true);
         userRepository.save(user);
 
-        requestReset("off3@test.com", 400);
+        requestResetEmptyOk("off3@test.com");
 
         verify(emailService, never()).sendResetEmail(anyString(), anyString(), anyString());
     }

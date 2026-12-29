@@ -350,6 +350,81 @@ class RateLimiterServiceTest {
     }
 
     @Test
+    void tryConsume_ShouldChargeOneAddressSlotPerEmail_WhateverKeysAlreadyExist() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        service.tryConsume("reset-request ana@test.com"); // no address yet: creates no slot
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("1.1.1.1");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            for (int i = 0; i < 19; i++) {
+                assertTrue(service.tryConsume("user" + i + "@test.com"));
+            }
+            // Three keys of the same email, one of them already existing, use one slot together.
+            assertTrue(service.tryConsume("reset-request ana@test.com"));
+            assertTrue(service.tryConsume("resend-request ana@test.com"));
+            assertTrue(service.tryConsume("ana@test.com"));
+
+            assertFalse(service.tryConsume("another@test.com"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void tryConsume_ShouldCountEmailsContainingAPipeAsDifferentEmails() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("9.9.9.9");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            for (int i = 0; i < 20; i++) {
+                assertTrue(service.tryConsume("reset-request a" + i + "|x@test.com"));
+            }
+
+            assertFalse(service.tryConsume("reset-request b|x@test.com"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void tryConsume_ShouldChargeOneSlot_WhenTheSameEmailArrivesAtTheSameTime() throws Exception {
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("9.9.9.9");
+        var attributes = new org.springframework.web.context.request.ServletRequestAttributes(request);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(32);
+        try {
+            for (int round = 0; round < 200; round++) {
+                RateLimiterService service = new RateLimiterService(new MutableClock());
+                var start = new java.util.concurrent.CountDownLatch(1);
+                java.util.List<java.util.concurrent.Future<?>> calls = new java.util.ArrayList<>();
+                for (int i = 0; i < 32; i++) {
+                    calls.add(pool.submit(() -> {
+                        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
+                        start.await();
+                        return service.tryConsume("same@test.com");
+                    }));
+                }
+                start.countDown();
+                for (var call : calls) {
+                    call.get();
+                }
+                org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
+                for (int i = 0; i < 19; i++) {
+                    assertTrue(service.tryConsume("other" + i + "@test.com"), "round " + round);
+                }
+                org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            }
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void removeExpired_ShouldDropOnlyExpiredCounters() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);

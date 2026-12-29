@@ -352,9 +352,9 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo o email inexistente devuelven 401; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
+| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo/desactivado o email inexistente devuelven 401 con el mismo mensaje, sin el email; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
-| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; el 4.º reenvío devuelve 429 sin enviar email; con el limitador real, el 4.º reseteo devuelve 429 y reenvíos de activación + reseteos comparten el máximo de 3; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
+| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde; el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
@@ -366,9 +366,9 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 
 - **Login**: cada intento se cuenta antes de comprobar la contraseña (sin bloqueos durante la autenticación). Con 5 intentos del mismo email (sin distinguir mayúsculas) desde la misma IP (`request.getRemoteAddr()`) en 15 minutos, los siguientes se rechazan durante 15 minutos desde el 5.º; además, 20 intentos desde la misma IP (con cualquier email) bloquean esa IP 15 minutos. La respuesta es 429 con un mensaje en español, incluso si la contraseña es correcta. Un login correcto borra el contador del email+IP y devuelve su intento al contador de la IP. Un email de más de 254 caracteres, un cuerpo mal formado o de más de 8 KB recibe 401 y cuenta solo para el límite de la IP.
 - **Códigos**: un código incorrecto o caducado suma 1 a `failed_attempts`; desde 5 el código se rechaza con 429 y hay que pedir uno nuevo. El token se bloquea y se recarga con una fila bloqueada (`PESSIMISTIC_WRITE`) para que los intentos simultáneos no se pisen; un token que ya se ha usado deja de existir como código pendiente (404). Cualquiera que conozca el email puede agotar los intentos del código actual; la recuperación es pedir un código nuevo (sujeto al límite de 3 emails).
-- **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; es independiente de la cuota de emails.
+- **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; el reenvío de activación tiene su propia cuota igual. Son la única fuente de 429 en esos endpoints y no dependen de la cuenta; son independientes de la cuota de emails.
 - **Contadores de emails**: crear el contador de un email nuevo consume un cupo de 20 contadores nuevos cada 15 minutos por IP; si se agota, la petición recibe 429. Una tarea programada elimina cada 15 minutos los contadores caducados. Atacar desde muchas IPs a la vez puede hacer crecer la memoria (aceptado: una sola instancia).
-- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Un reseteo solo consume el límite si la cuenta existe y está activa (así no se puede bloquear el reenvío de activación de otra persona).
+- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Solo consume el límite un email que realmente se va a enviar (así no se puede bloquear el reenvío de activación de otra persona); si se agota, no se envía nada y la respuesta sigue siendo 200.
 - El estado se guarda en memoria: se reinicia con la aplicación y es por instancia.
 
 ---
@@ -513,8 +513,8 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
-| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos |
-| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email        |
+| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
+| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
@@ -522,7 +522,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | Método | Endpoint                   | Descripción                                  |
 | ------ | -------------------------- | -------------------------------------------- |
 | POST   | `/api/activation/activate` | Activar cuenta con código recibido por email |
-| POST   | `/api/activation/resend`   | Reenviar código de activación                |
+| POST   | `/api/activation/resend`   | Reenviar código de activación; responde 200 vacío exista o no la cuenta |
 
 ### 🎫 Tickets — `/api/tickets` (Autenticado)
 

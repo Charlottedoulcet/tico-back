@@ -63,6 +63,9 @@ class ActivationServiceImplTest {
         user.setEmail("ana@tico.com");
         user.setIsActive(false);
 
+        // The per-email allowance of the resend has its own prefixed key; by default it has room.
+        lenient().when(rateLimiterService.tryConsume(anyString())).thenReturn(true);
+
         validToken = new ActivationToken();
         validToken.setUser(user); 
         validToken.setCode("ABC123");
@@ -144,19 +147,24 @@ class ActivationServiceImplTest {
 
 
     @Test
-    void resendCode_whenUserNotFound_throwsNotFoundException() {
+    void resendCode_whenUserNotFound_doesNothingAndDoesNotThrow() {
         when(userRepository.findByEmail("noexiste@tico.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> activationService.resendCode("noexiste@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("noexiste@tico.com"));
+
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
-    void resendCode_whenAccountAlreadyActive_throwsIllegalState() {
+    void resendCode_whenAccountAlreadyActive_doesNothingAndDoesNotThrow() {
         user.setIsActive(true);
-
         when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
 
-        assertThrows(IllegalStateException.class, () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
+
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
@@ -173,16 +181,14 @@ class ActivationServiceImplTest {
 
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
-    void resendCode_whenUserDeactivated_throwsSameErrorAsUnknownEmailAndDoesNothing(boolean wasActivated) {
+    void resendCode_whenUserDeactivated_doesNothingAndDoesNotThrow(boolean wasActivated) {
         user.setIsActive(wasActivated);
         user.setDeactivated(true);
         when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
 
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
-                () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        assertEquals(new ResourceNotFoundException("Usuario", "email", "ana@tico.com").getMessage(), ex.getMessage());
-        verifyNoInteractions(rateLimiterService, emailService);
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
     }
@@ -303,26 +309,27 @@ class ActivationServiceImplTest {
     // ── Límite de emails ─────────────────────────────────────────────────────
 
     @Test
-    void resendCode_whenRateLimitExceeded_throwsRateLimitAndCreatesNothing() {
+    void resendCode_whenEmailAllowanceExhausted_returnsSilentlyAndCreatesNothing() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
 
-        RateLimitException ex = assertThrows(RateLimitException.class, () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        assertTrue(ex.getMessage().contains("Espera"));
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
 
     @Test
-    void resendCode_whenMixedCaseEmail_usesLowercaseKeyForLimit() {
-        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmail(any())).thenReturn(Optional.of(user));
+    void resendCode_whenOwnAllowanceExceeded_throwsRateLimitBeforeLookup() {
+        when(rateLimiterService.tryConsume(argThat(k -> k != null && !k.equals("ghost@tico.com")
+                && k.endsWith("ghost@tico.com")))).thenReturn(false);
 
-        assertThrows(RateLimitException.class, () -> activationService.resendCode("Ana@Tico.com"));
+        assertThrows(RateLimitException.class, () -> activationService.resendCode("Ghost@Tico.com"));
 
-        verify(rateLimiterService).tryConsume("ana@tico.com");
+        verify(userRepository, never()).findByEmail(any());
+        verify(rateLimiterService, never()).tryConsume("ghost@tico.com");
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
 
     @Test
