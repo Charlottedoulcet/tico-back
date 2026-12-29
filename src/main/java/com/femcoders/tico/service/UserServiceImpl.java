@@ -66,8 +66,8 @@ public class UserServiceImpl implements UserService {
         try {
             emailService.sendActivationEmail(savedUser.getEmail(), savedUser.getName(), code);
         } catch (Exception e) {
-            log.warn("No se pudo enviar el email de activación al usuario {} ({}): {}: {}", savedUser.getId(),
-                    EmailMaskingUtils.maskEmail(savedUser.getEmail()), e.getClass().getSimpleName(), e.getMessage());
+            log.warn("No se pudo enviar el email de activación al usuario {} ({}): {}", savedUser.getId(),
+                    EmailMaskingUtils.maskEmail(savedUser.getEmail()), EmailMaskingUtils.describeCause(e));
         }
 
         return userMapper.toResponseDTO(savedUser);

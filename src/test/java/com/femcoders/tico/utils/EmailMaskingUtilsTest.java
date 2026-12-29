@@ -17,6 +17,27 @@ class EmailMaskingUtilsTest {
     }
 
     @Test
+    void should_return_stars_when_email_has_no_local_part() {
+        assertEquals("***", EmailMaskingUtils.maskEmail("@test.com"));
+    }
+
+    @Test
+    void should_mask_addresses_and_keep_class_names_when_describing_a_cause_chain() {
+        Exception failure = new RuntimeException("send failed",
+                new IllegalStateException("rejected user@test.com: mailbox full"));
+
+        String described = EmailMaskingUtils.describeCause(failure);
+
+        assertEquals("RuntimeException: send failed <- IllegalStateException: rejected u***@test.com: mailbox full",
+                described);
+    }
+
+    @Test
+    void should_show_only_class_name_when_exception_has_no_message() {
+        assertEquals("IllegalStateException", EmailMaskingUtils.describeCause(new IllegalStateException()));
+    }
+
+    @Test
     void should_return_stars_when_email_has_no_at_sign() {
         assertEquals("***", EmailMaskingUtils.maskEmail("not-an-email"));
     }

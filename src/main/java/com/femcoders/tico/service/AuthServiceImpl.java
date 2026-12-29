@@ -23,6 +23,7 @@ import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.UserDetail;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -102,8 +103,8 @@ public class AuthServiceImpl implements AuthService {
         try {
             emailService.sendResetEmail(user.getEmail(), user.getName(), code);
         } catch (RuntimeException e) {
-            log.error("Failed to send password reset email to user {}: {}: {}", user.getId(),
-                    e.getClass().getSimpleName(), e.getMessage());
+            log.error("Failed to send password reset email to user {}: {}", user.getId(),
+                    EmailMaskingUtils.describeCause(e));
             throw e;
         }
     }

@@ -545,7 +545,7 @@ class UserServiceImplTest {
             when(userRepository.save(user)).thenReturn(user);
             when(activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION)).thenReturn("ABC123");
             when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
-            doThrow(new IllegalStateException("SMTP caído")).when(emailService)
+            doThrow(new IllegalStateException("SMTP caído para ana@tico.com")).when(emailService)
                     .sendActivationEmail(anyString(), anyString(), anyString());
 
             userService.createUser(createRequest);

@@ -403,6 +403,39 @@ class EmailServiceTest {
         }
 
         @Test
+        void should_log_underlying_cause_class_and_masked_message_when_send_wraps_a_messaging_exception()
+                throws MessagingException {
+            MimeMessage mockMsg = mock(MimeMessage.class);
+            when(mailSender.createMimeMessage()).thenReturn(mockMsg);
+            doThrow(new MessagingException("rejected user@test.com: quota-exceeded")).when(mockMsg)
+                    .setContent(any(Multipart.class));
+
+            emailService.onTicketEmail(
+                    new TicketEmailEvent("CLOSED", "user@test.com", "Ana", "[TICO-5] Problema VPN", null, 7L));
+
+            assertThat(allLogs()).anyMatch(l -> l.contains("MessagingException") && l.contains("quota-exceeded"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+
+        @Test
+        void should_not_log_address_found_in_exception_message_when_ticket_created_email_fails() {
+            User creator = new User();
+            creator.setEmail("user@test.com");
+            creator.setName("Ana");
+            Ticket ticket = new Ticket();
+            ticket.setId(5L);
+            ticket.setCreatedBy(creator);
+            ticket.setEmailSubject("[TICO-5] Problema VPN");
+            when(mailSender.createMimeMessage())
+                    .thenThrow(new IllegalStateException("550 rejected user@test.com"));
+
+            emailService.onTicketCreated(new TicketCreatedEvent(ticket));
+
+            assertThat(allLogs()).anyMatch(l -> l.contains("IllegalStateException") && l.contains("550 rejected"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+
+        @Test
         void should_log_exception_class_when_ticket_event_failure_has_null_message() {
             when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException());
 

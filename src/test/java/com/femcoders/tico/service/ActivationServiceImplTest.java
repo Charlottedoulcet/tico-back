@@ -356,7 +356,7 @@ class ActivationServiceImplTest {
             user.setId(31L);
             when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
             when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
-            IllegalStateException failure = new IllegalStateException("SMTP caído");
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@tico.com");
             doThrow(failure).when(emailService).sendActivationEmail(anyString(), anyString(), anyString());
 
             IllegalStateException thrown = assertThrows(IllegalStateException.class,

@@ -18,6 +18,7 @@ import jakarta.mail.internet.MimeMessage;
 
 import com.femcoders.tico.service.event.TicketCreatedEvent;
 import com.femcoders.tico.service.event.TicketEmailEvent;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 import com.femcoders.tico.utils.EmailTemplateBuilder;
 
 @Slf4j
@@ -40,8 +41,8 @@ public class EmailService {
                     event.ticket().getCreatedBy().getName(),
                     event.ticket().getEmailSubject());
         } catch (Exception ex) {
-            log.error("Error enviando email de creación de ticket {}: {}: {}", event.ticket().getId(),
-                    ex.getClass().getSimpleName(), ex.getMessage());
+            log.error("Error enviando email de creación de ticket {}: {}", event.ticket().getId(),
+                    EmailMaskingUtils.describeCause(ex));
         }
     }
 
@@ -64,8 +65,8 @@ public class EmailService {
                         event.ticketId());
             }
         } catch (Exception ex) {
-            log.error("Error enviando email tipo {} del ticket {}: {}: {}", event.type(), event.ticketId(),
-                    ex.getClass().getSimpleName(), ex.getMessage());
+            log.error("Error enviando email tipo {} del ticket {}: {}", event.type(), event.ticketId(),
+                    EmailMaskingUtils.describeCause(ex));
         }
     }
 

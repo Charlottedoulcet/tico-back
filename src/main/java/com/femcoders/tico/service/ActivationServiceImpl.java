@@ -21,6 +21,7 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
 @Slf4j
 @Service
@@ -97,8 +98,8 @@ public class ActivationServiceImpl implements ActivationService {
     try {
       emailService.sendActivationEmail(user.getEmail(), user.getName(), code);
     } catch (RuntimeException e) {
-      log.error("Failed to resend activation email to user {}: {}: {}", user.getId(),
-          e.getClass().getSimpleName(), e.getMessage());
+      log.error("Failed to resend activation email to user {}: {}", user.getId(),
+          EmailMaskingUtils.describeCause(e));
       throw e;
     }
   }

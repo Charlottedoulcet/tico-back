@@ -394,7 +394,7 @@ class AuthServiceImplTest {
             when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
             when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
             when(tokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
-            IllegalStateException failure = new IllegalStateException("SMTP caído");
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@test.com");
             org.mockito.Mockito.doThrow(failure).when(emailService).sendResetEmail(anyString(), anyString(),
                     anyString());
 
