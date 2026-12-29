@@ -255,7 +255,7 @@ class TicketServiceImplTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(employee));
         lenient().when(authService.getAuthenticatedUser()).thenReturn(admin);
 
-        assertThrows(BadRequestException.class, () -> ticketService.assignAdmin(1L, 1L));
+        assertThrows(BadRequestException.class, () -> ticketService.assignAdmin(1L, 1L, null));
 
         assertNull(ticket.getAssignedTo());
         assertEquals(TicketStatus.OPEN, ticket.getStatus());
@@ -273,7 +273,7 @@ class TicketServiceImplTest {
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
 
-        ticketService.assignAdmin(1L, 2L);
+        ticketService.assignAdmin(1L, 2L, null);
 
         assertEquals(admin, ticket.getAssignedTo());
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());

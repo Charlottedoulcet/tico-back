@@ -120,6 +120,8 @@ public class TicketServiceImpl implements TicketService {
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
                 checkVersion(ticket, version);
 
+                // Same lock as demotion and deactivation: the target's role cannot change under our feet.
+                userRepository.lockActiveAdmins(UserRole.ADMIN);
                 User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
 
