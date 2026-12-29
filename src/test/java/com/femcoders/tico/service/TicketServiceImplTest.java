@@ -249,6 +249,38 @@ class TicketServiceImplTest {
     }
 
     @Test
+    void should_throw_bad_request_when_assignee_is_not_admin() {
+        employee.setIsActive(true);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(employee));
+        lenient().when(authService.getAuthenticatedUser()).thenReturn(admin);
+
+        assertThrows(BadRequestException.class, () -> ticketService.assignAdmin(1L, 1L, null));
+
+        assertNull(ticket.getAssignedTo());
+        assertEquals(TicketStatus.OPEN, ticket.getStatus());
+        verify(ticketRepository, never()).save(any());
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void should_move_open_ticket_to_in_progress_and_notify_when_assignee_is_active_admin() {
+        User caller = new User();
+        caller.setId(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
+        when(authService.getAuthenticatedUser()).thenReturn(caller);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.assignAdmin(1L, 2L, null);
+
+        assertEquals(admin, ticket.getAssignedTo());
+        assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
+        verify(notificationService).create(eq(1L), eq(caller), eq(2L), anyString());
+    }
+
+    @Test
     void whenAssignAdmin_withNonExistentTicket_thenThrowsResourceNotFoundException() {
         when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
 

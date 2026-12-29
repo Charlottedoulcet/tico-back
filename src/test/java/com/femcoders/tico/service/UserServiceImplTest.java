@@ -198,6 +198,108 @@ class UserServiceImplTest {
         assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
     }
 
+    private User adminTarget() {
+        User target = new User();
+        target.setId(1L);
+        target.setRoles(Set.of(UserRole.ADMIN));
+        return target;
+    }
+
+    private User callerAdmin() {
+        User caller = new User();
+        caller.setId(2L);
+        caller.setRoles(Set.of(UserRole.ADMIN));
+        return caller;
+    }
+
+    @Test
+    void should_throw_conflict_and_not_save_when_removing_admin_role_with_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        assertTrue(ex.getMessage().toLowerCase().contains("reasign"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void should_save_when_removing_admin_role_and_no_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of());
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_save_when_removing_admin_role_after_open_tickets_are_reassigned() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()))
+                .thenReturn(List.of());
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+        verify(userRepository, never()).save(any());
+
+        assertNotNull(userService.updateUser(1L, dto));
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_save_when_user_keeps_admin_role_even_with_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com",
+                Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_not_block_role_change_when_target_was_not_admin_even_if_tickets_exist() {
+        User target = new User();
+        target.setId(1L);
+        target.setRoles(Set.of(UserRole.EMPLOYEE));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
+    }
+
     @Test
     void updateUser_whenAllIsOk_returnsUpdatedUser() {
         User currentAdmin = new User();

@@ -154,6 +154,13 @@ public class UserServiceImpl implements UserService {
             throw new ConflictException("Ya existe un usuario con ese email.");
         }
 
+        if (target.getRoles().contains(UserRole.ADMIN)
+                && !dto.roles().contains(UserRole.ADMIN)
+                && !ticketRepository.findByAssignedToIdAndStatusNot(id, TicketStatus.CLOSED).isEmpty()) {
+            throw new ConflictException(
+                    "El administrador tiene tickets abiertos asignados. Debes reasignarlos antes de quitarle el rol de administrador.");
+        }
+
         userMapper.updateEntity(dto, target);
         return userMapper.toResponseDTO(userRepository.save(target));
     }

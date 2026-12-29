@@ -120,11 +120,17 @@ public class TicketServiceImpl implements TicketService {
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
                 checkVersion(ticket, version);
 
+                // Same lock as demotion and deactivation: the target's role cannot change under our feet.
+                userRepository.lockActiveAdmins(UserRole.ADMIN);
                 User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
 
                 if (!Boolean.TRUE.equals(admin.getIsActive()) || Boolean.TRUE.equals(admin.getDeactivated())) {
                         throw new BadRequestException("No se puede asignar el ticket a un administrador inactivo");
+                }
+
+                if (!admin.getRoles().contains(UserRole.ADMIN)) {
+                        throw new BadRequestException("El usuario destino debe ser un administrador activo");
                 }
 
                 User currentUser = authService.getAuthenticatedUser();
