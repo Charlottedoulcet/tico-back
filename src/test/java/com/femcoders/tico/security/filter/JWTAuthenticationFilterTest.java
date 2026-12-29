@@ -85,6 +85,9 @@ class JWTAuthenticationFilterTest {
         clock = new MutableClock();
         filter = new JWTAuthenticationFilter(authenticationManager, jwtTokenService,
                 new RateLimiterService(clock), new ExceptionResponseBuilder());
+        org.mockito.Mockito.lenient().when(jwtTokenService.sessionCookie(anyString()))
+                .thenAnswer(inv -> org.springframework.http.ResponseCookie
+                        .from("tico_session", inv.<String>getArgument(0)).build());
     }
 
     private User buildUser() {
@@ -167,6 +170,7 @@ class JWTAuthenticationFilterTest {
 
             verify(jwtTokenService).createToken(eq("ana@test.com"), eq(1L), anySet(), eq(4));
             assertThat(response.getHeader("Authorization")).isEqualTo("Bearer generated.jwt.token");
+            assertThat(response.getHeader("Set-Cookie")).startsWith("tico_session=generated.jwt.token");
             assertThat(response.getContentType()).startsWith("application/json");
             String body = response.getContentAsString();
             assertThat(body).contains("ana@test.com");

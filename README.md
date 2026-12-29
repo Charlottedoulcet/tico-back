@@ -48,7 +48,7 @@ La API es consumida por un frontend React ([ver README Frontend](../tico_frontEn
 
 ## ✨ Funcionalidades principales
 
-- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization`
+- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization` y en la cookie `__Host-tico_session` (`tico_session` cuando `app.session.cookie.secure=false`, en desarrollo) (HttpOnly, SameSite=Lax; `Secure` según `app.session.cookie.secure`)
 - 🔑 **Control de acceso por rol** — rutas protegidas por `ADMIN` / `EMPLOYEE` con `@PreAuthorize`
 - ✉️ **Activación de cuenta por email** — el ADMIN crea usuarios; el empleado activa su cuenta con un código enviado por email
 - 🔒 **Reseteo de contraseña** — flujo completo de recuperación por email con token temporal
@@ -172,8 +172,8 @@ src/main/java/com/femcoders/tico/
 ├── security/
 │   ├── SecurityConfig.java               → Reglas de protección de rutas
 │   └── filter/
-│       ├── JWTAuthenticationFilter.java  → POST /login, emite JWT
-│       └── JWTAuthorizationFilter.java   → Valida Bearer token en cada request
+│       ├── JWTAuthenticationFilter.java  → POST /login, emite JWT (cabecera y cookie)
+│       └── JWTAuthorizationFilter.java   → Valida el Bearer token (o, sin cabecera, la cookie `tico_session`) en cada request
 │
 └── service/
     ├── ActivationService.java + ActivationServiceImpl.java
@@ -361,6 +361,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo/desactivado o email inexistente devuelven 401 con el mismo mensaje, sin el email; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
+| `SessionCookieIT`          | Login correcto establece la cookie `tico_session` (HttpOnly, SameSite=Lax, Max-Age, Secure según la propiedad) con el mismo JWT que la cabecera y un login fallido o bloqueado no la establece; la cookie autentica sin cabecera, la cabecera gana sobre la cookie, una cookie inválida (firma, expirada, `sv`, usuario desactivado o duplicada) da 401 en rutas protegidas sin bloquear las públicas; `POST /api/auth/logout` devuelve 204, borra la cookie e invalida todas las sesiones; `GET /api/auth/me` devuelve el usuario actual; el preflight CORS incluye `Access-Control-Allow-Credentials` solo para orígenes permitidos |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
 | `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde (los eventos de email se leen con `@RecordApplicationEvents`, porque el envío ocurre tras el commit); el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
@@ -525,9 +526,11 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
-| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
+| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization` y en la cookie `tico_session` (`Secure` según la propiedad `app.session.cookie.secure`: `true` por defecto, `false` en dev). Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
 | POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta; si el envío del email falla solo se registra en el log y la respuesta sigue siendo 200 |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
+| POST   | `/api/auth/logout`           | (Autenticado) Cierra todas las sesiones del usuario (incrementa `sessionVersion`) y borra la cookie `tico_session`; responde 204 |
+| GET    | `/api/auth/me`               | (Autenticado) Devuelve el usuario actual (id, nombre, email y roles) |
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
 

@@ -1,6 +1,11 @@
 package com.femcoders.tico.controller;
 
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 
 import lombok.RequiredArgsConstructor;
@@ -10,9 +15,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.femcoders.tico.dto.request.ResetPasswordConfirmRequest;
 import com.femcoders.tico.dto.request.ResetPasswordRequest;
+import com.femcoders.tico.dto.response.AuthResponse;
+import com.femcoders.tico.entity.User;
+import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.service.AuthService;
 import com.femcoders.tico.service.VerificationGate;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 
 @RestController
@@ -22,6 +32,28 @@ public class AuthController {
 
   private final AuthService authService;
   private final VerificationGate verificationGate;
+  private final JwtTokenService jwtTokenService;
+
+  @Operation(summary = "Cierra todas las sesiones del usuario y borra la cookie de sesión")
+  @ApiResponse(responseCode = "204", description = "Sesiones cerradas")
+  @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
+  @PostMapping("/logout")
+  public ResponseEntity<Void> logout() {
+    authService.logout();
+    return ResponseEntity.noContent()
+        .header(HttpHeaders.SET_COOKIE, jwtTokenService.clearedSessionCookie().toString())
+        .build();
+  }
+
+  @Operation(summary = "Devuelve el usuario autenticado")
+  @ApiResponse(responseCode = "200", description = "Usuario actual")
+  @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
+  @GetMapping("/me")
+  public AuthResponse me() {
+    User user = authService.getAuthenticatedUser();
+    Set<String> roles = user.getRoles().stream().map(r -> "ROLE_" + r.name()).collect(Collectors.toSet());
+    return new AuthResponse(user.getId(), user.getName(), user.getEmail(), roles);
+  }
 
   @PostMapping("/password/request")
   public ResponseEntity<Void> requestReset(@Valid @RequestBody ResetPasswordRequest dto) {

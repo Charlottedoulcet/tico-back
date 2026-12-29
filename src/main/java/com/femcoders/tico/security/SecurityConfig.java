@@ -75,7 +75,9 @@ public class SecurityConfig {
                                 .exceptionHandling(ex -> ex
                                                 .authenticationEntryPoint((request, response, authException) -> response
                                                                 .sendError(HttpServletResponse.SC_UNAUTHORIZED,
-                                                                                "No autorizado")));
+                                                                                request.getAttribute(JWTAuthorizationFilter.INVALID_TOKEN_ATTRIBUTE) != null
+                                                                                                ? JWTAuthorizationFilter.INVALID_TOKEN_MESSAGE
+                                                                                                : "No autorizado")));
 
                 return http.build();
         }
