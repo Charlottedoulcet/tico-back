@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 import java.util.HashSet;
@@ -201,8 +202,10 @@ class TicketServiceImplTest {
 
         ticketService.closeTicket(1L, "Resuelto");
 
-        verify(eventPublisher).publishEvent(any(TicketEmailEvent.class));
-        verify(notificationService).create(eq(1L), eq(admin), eq(1L), anyString());
+        verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
+                "Employee Test", ticket.getEmailSubject(), null));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L),
+                startsWith("Tu ticket ha sido cerrado"));
     }
 
     @ParameterizedTest
@@ -446,6 +449,9 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketPriority.HIGH, ticket.getPriority());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof TicketEmailEvent t
+                && t.type().equals("PRIORITY_CHANGED")));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L), startsWith("Prioridad actualizada a"));
     }
 
     @Test
@@ -482,6 +488,9 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketStatus.IN_PROGRESS, ticket.getStatus());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof TicketEmailEvent t
+                && t.type().equals("STATUS_CHANGED")));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L), startsWith("Estado actualizado a"));
     }
 
     @Test
@@ -497,6 +506,10 @@ class TicketServiceImplTest {
         assertNotNull(result);
         assertEquals(TicketStatus.CLOSED, ticket.getStatus());
         verify(ticketRepository, times(1)).save(ticket);
+        verify(eventPublisher).publishEvent(new TicketEmailEvent("CLOSED", "employee@test.com",
+                "Employee Test", ticket.getEmailSubject(), null));
+        verify(notificationService).create(eq(1L), eq(admin), eq(1L),
+                startsWith("Tu ticket ha sido cerrado"));
     }
 
     @Test
