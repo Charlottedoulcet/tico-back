@@ -137,7 +137,7 @@ public class UserServiceImpl implements UserService {
             throw new BadRequestException("No puedes eliminarte el rol de administrador");
         }
 
-        User target = userRepository.findById(id)
+        User target = userRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
 
         if (target.getRoles().contains(UserRole.ADMIN)
