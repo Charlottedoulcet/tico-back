@@ -33,6 +33,9 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
   public static final String INVALID_TOKEN_MESSAGE = "Token no válido o expirado";
   public static final String INVALID_TOKEN_ATTRIBUTE = JWTAuthorizationFilter.class.getName() + ".invalidToken";
 
+  public static final String SESSION_TOKEN_ATTRIBUTE = JWTAuthorizationFilter.class.getName() + ".sessionToken";
+  public static final String FROM_COOKIE_ATTRIBUTE = JWTAuthorizationFilter.class.getName() + ".fromCookie";
+
   private final JwtTokenService jwtTokenService;
   private final UserRepository userRepository;
 
@@ -97,6 +100,8 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
       Authentication authentication = new UsernamePasswordAuthenticationToken(username, null, authorities);
 
       SecurityContextHolder.getContext().setAuthentication(authentication);
+      request.setAttribute(SESSION_TOKEN_ATTRIBUTE, token);
+      request.setAttribute(FROM_COOKIE_ATTRIBUTE, fromCookie);
 
       chain.doFilter(request, response);
 

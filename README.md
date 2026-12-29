@@ -48,7 +48,7 @@ La API es consumida por un frontend React ([ver README Frontend](../tico_frontEn
 
 ## ✨ Funcionalidades principales
 
-- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization` y en la cookie `__Host-tico_session` (`tico_session` cuando `app.session.cookie.secure=false`, en desarrollo) (HttpOnly, SameSite=Lax; `Secure` según `app.session.cookie.secure`)
+- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization` y en la cookie `__Host-tico_session` (`tico_session` cuando `app.session.cookie.secure=false`, en desarrollo) (HttpOnly, SameSite=Lax; `Secure` según `app.session.cookie.secure`); las escrituras hechas con la cookie exigen una prueba anti-CSRF en la cabecera `X-CSRF-TOKEN`
 - 🔑 **Control de acceso por rol** — rutas protegidas por `ADMIN` / `EMPLOYEE` con `@PreAuthorize`
 - ✉️ **Activación de cuenta por email** — el ADMIN crea usuarios; el empleado activa su cuenta con un código enviado por email
 - 🔒 **Reseteo de contraseña** — flujo completo de recuperación por email con token temporal
@@ -172,6 +172,7 @@ src/main/java/com/femcoders/tico/
 ├── security/
 │   ├── SecurityConfig.java               → Reglas de protección de rutas
 │   └── filter/
+│       ├── CsrfFilter.java               → Exige la cabecera `X-CSRF-TOKEN` en las peticiones no seguras autenticadas con la cookie
 │       ├── JWTAuthenticationFilter.java  → POST /login, emite JWT (cabecera y cookie)
 │       └── JWTAuthorizationFilter.java   → Valida el Bearer token (o, sin cabecera, la cookie `tico_session`) en cada request
 │
@@ -222,6 +223,7 @@ src/test/java/com/femcoders/tico/
 │   ├── EmailFailureLoggingIT.java         → Fallo o bloqueo del correo en reenvío y reseteo: respuesta 200, token guardado, error en el log sin el email
 │   ├── LabelCreationFlowIT.java           → Creación de etiquetas con control de acceso por rol
 │   ├── LoginFlowIT.java                   → Login y emisión de JWT
+│   ├── CsrfProtectionIT.java              → Prueba anti-CSRF en sesiones con cookie
 │   ├── PostgresMigrationIT.java           → Scripts Flyway sobre PostgreSQL real (Testcontainers, requiere Docker)
 │   ├── TicketCreationFlowIT.java          → Creación de tickets, validaciones y generación de emailSubject
 │   ├── TicketLifecycleFlowIT.java         → Ciclo de vida completo: crear → asignar → cerrar → reabrir
@@ -361,6 +363,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo/desactivado o email inexistente devuelven 401 con el mismo mensaje, sin el email; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
+| `CsrfProtectionIT`         | Una escritura (POST/PUT) con solo la cookie y sin prueba o con una prueba errónea da 403 con el JSON de error estándar; con la prueba de `GET /api/auth/csrf` pasa; la prueba de otra sesión da 403 y la de una sesión cerrada nunca da 2xx; las lecturas con cookie, las peticiones con cabecera `Bearer` (con o sin cookie), `/login` y las rutas públicas no la necesitan; `GET /api/auth/csrf` da 401 sin autenticar y devuelve el mismo token en toda la sesión; el preflight CORS acepta `x-csrf-token` |
 | `SessionCookieIT`          | Login correcto establece la cookie `tico_session` (HttpOnly, SameSite=Lax, Max-Age, Secure según la propiedad) con el mismo JWT que la cabecera y un login fallido o bloqueado no la establece; la cookie autentica sin cabecera, la cabecera gana sobre la cookie, una cookie inválida (firma, expirada, `sv`, usuario desactivado o duplicada) da 401 en rutas protegidas sin bloquear las públicas; `POST /api/auth/logout` devuelve 204, borra la cookie e invalida todas las sesiones; `GET /api/auth/me` devuelve el usuario actual; el preflight CORS incluye `Access-Control-Allow-Credentials` solo para orígenes permitidos |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
 | `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde (los eventos de email se leen con `@RecordApplicationEvents`, porque el envío ocurre tras el commit); el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
@@ -529,8 +532,22 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization` y en la cookie `tico_session` (`Secure` según la propiedad `app.session.cookie.secure`: `true` por defecto, `false` en dev). Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
 | POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta; si el envío del email falla solo se registra en el log y la respuesta sigue siendo 200 |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
-| POST   | `/api/auth/logout`           | (Autenticado) Cierra todas las sesiones del usuario (incrementa `sessionVersion`) y borra la cookie `tico_session`; responde 204 |
+| POST   | `/api/auth/logout`           | (Autenticado) Con la cookie exige la cabecera `X-CSRF-TOKEN`. Cierra todas las sesiones del usuario (incrementa `sessionVersion`) y borra la cookie `tico_session`; responde 204 |
+| GET    | `/api/auth/csrf`             | (Autenticado, cookie o cabecera) Devuelve `{ "headerName": "X-CSRF-TOKEN", "token": "..." }`, la prueba anti-CSRF de la sesión actual |
 | GET    | `/api/auth/me`               | (Autenticado) Devuelve el usuario actual (id, nombre, email y roles) |
+
+#### Cómo obtiene y envía el front la prueba anti-CSRF
+
+La cookie de sesión viaja sola en cada petición, así que otra web podría falsificar una escritura. Por eso toda petición
+no segura (POST, PUT, PATCH, DELETE) autenticada con la cookie debe llevar una prueba; sin ella, o con una errónea, responde 403.
+Las peticiones con la cabecera `Authorization: Bearer`, `/login` y las rutas públicas no la necesitan.
+
+1. `POST /login` (la cookie queda establecida).
+2. `GET /api/auth/csrf` → `{ "headerName": "X-CSRF-TOKEN", "token": "..." }`.
+3. Enviar el token en la cabecera `X-CSRF-TOKEN` en cada escritura.
+4. Tras un nuevo login (o logout) pedir la prueba de nuevo: cada sesión tiene la suya y la anterior deja de valer al cerrar sesión o caducar.
+
+La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada en el servidor. Dos logins del mismo usuario en el mismo segundo producen el mismo JWT (mismas claims y expiración al segundo), es decir, la misma credencial, y por tanto la misma prueba.
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
 
