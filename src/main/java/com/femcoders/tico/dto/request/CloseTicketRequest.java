@@ -4,5 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 
 public record CloseTicketRequest(
         @NotBlank
-        String closingMessage
+        String closingMessage,
+        Long version
 ) {}

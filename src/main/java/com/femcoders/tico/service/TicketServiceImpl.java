@@ -55,6 +55,7 @@ public class TicketServiceImpl implements TicketService {
                 ticket.getLabels().addAll(findActiveLabels(dto.labelIds()));
 
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 if (!user.getRoles().contains(UserRole.ADMIN)) {
                         eventPublisher.publishEvent(new TicketCreatedEvent(saved));
@@ -114,9 +115,10 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse assignAdmin(Long ticketId, Long adminId) {
+        public TicketResponse assignAdmin(Long ticketId, Long adminId, Long version) {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
+                checkVersion(ticket, version);
 
                 User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
@@ -136,6 +138,7 @@ public class TicketServiceImpl implements TicketService {
                         ticket.setStatus(TicketStatus.IN_PROGRESS);
                 }
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 if (!currentUser.getId().equals(admin.getId())) {
                         notificationService.create(
@@ -150,28 +153,34 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse assignLabel(Long ticketId, Long labelId) {
+        public TicketResponse assignLabel(Long ticketId, Long labelId, Long version) {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
+                checkVersion(ticket, version);
 
                 Label label = labelRepository.findById(labelId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", labelId));
 
                 ticket.getLabels().add(label);
-                return ticketMapper.toResponseDTO(ticketsRepository.save(ticket));
+                Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
+                return ticketMapper.toResponseDTO(saved);
         }
 
         @Override
         @Transactional
-        public TicketResponse removeLabel(Long ticketId, Long labelId) {
+        public TicketResponse removeLabel(Long ticketId, Long labelId, Long version) {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
+                checkVersion(ticket, version);
 
                 Label label = labelRepository.findById(labelId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", labelId));
 
                 ticket.getLabels().remove(label);
-                return ticketMapper.toResponseDTO(ticketsRepository.save(ticket));
+                Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
+                return ticketMapper.toResponseDTO(saved);
         }
 
         @Override
@@ -193,13 +202,14 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse changePriority(Long ticketId, TicketPriority priority) {
-                Ticket ticket = loadTicketForAssignedAdmin(ticketId);
+        public TicketResponse changePriority(Long ticketId, TicketPriority priority, Long version) {
+                Ticket ticket = loadTicketForAssignedAdmin(ticketId, version);
                 requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
                 ticket.setPriority(priority);
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
                 boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
@@ -227,8 +237,8 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse changeStatus(Long ticketId, TicketStatus status) {
-                Ticket ticket = loadTicketForAssignedAdmin(ticketId);
+        public TicketResponse changeStatus(Long ticketId, TicketStatus status, Long version) {
+                Ticket ticket = loadTicketForAssignedAdmin(ticketId, version);
                 requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
@@ -238,6 +248,7 @@ public class TicketServiceImpl implements TicketService {
                 if (status == TicketStatus.CLOSED) {
                         ticket.close();
                         Ticket saved = ticketsRepository.save(ticket);
+                        ticketsRepository.flush();
 
                         if (!creatorIsAdmin) {
                                 eventPublisher.publishEvent(new TicketEmailEvent(
@@ -260,6 +271,7 @@ public class TicketServiceImpl implements TicketService {
 
                 ticket.setStatus(status);
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 if (!creatorIsAdmin) {
                         eventPublisher.publishEvent(new TicketEmailEvent(
@@ -283,8 +295,8 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse closeTicket(Long ticketId, String closingMessage) {
-                Ticket ticket = loadTicketForAssignedAdmin(ticketId);
+        public TicketResponse closeTicket(Long ticketId, String closingMessage, Long version) {
+                Ticket ticket = loadTicketForAssignedAdmin(ticketId, version);
                 requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
@@ -293,6 +305,7 @@ public class TicketServiceImpl implements TicketService {
                         ticket.setClosingMessage(closingMessage);
                 }
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
                 boolean creatorDiffFromCurrent = !ticket.getCreatedBy().getId().equals(currentUser.getId());
@@ -318,13 +331,9 @@ public class TicketServiceImpl implements TicketService {
 
         @Override
         @Transactional
-        public TicketResponse reopenTicket(Long ticketId) {
+        public TicketResponse reopenTicket(Long ticketId, Long version) {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-
-                if (ticket.getStatus() != TicketStatus.CLOSED) {
-                        throw new BadRequestException("El ticket no está cerrado y no puede reactivarse");
-                }
 
                 User currentUser = authService.getAuthenticatedUser();
 
@@ -337,12 +346,19 @@ public class TicketServiceImpl implements TicketService {
                                         "Solo el Admin asignado o el creador del ticket pueden reactivarlo");
                 }
 
+                checkVersion(ticket, version);
+
+                if (ticket.getStatus() != TicketStatus.CLOSED) {
+                        throw new BadRequestException("El ticket no está cerrado y no puede reactivarse");
+                }
+
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
 
                 ticket.setStatus(TicketStatus.IN_PROGRESS);
                 ticket.setClosedAt(null);
                 ticket.getLabels().removeIf(label -> !Boolean.TRUE.equals(label.getIsActive()));
                 Ticket saved = ticketsRepository.save(ticket);
+                ticketsRepository.flush();
 
                 if (isAssignedAdmin && !isCreator) {
                         if (!creatorIsAdmin) {
@@ -388,7 +404,7 @@ public class TicketServiceImpl implements TicketService {
                 }
         }
 
-        private Ticket loadTicketForAssignedAdmin(Long ticketId) {
+        private Ticket loadTicketForAssignedAdmin(Long ticketId, Long version) {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
                 User currentUser = authService.getAuthenticatedUser();
@@ -396,7 +412,15 @@ public class TicketServiceImpl implements TicketService {
                                 && !ticket.getAssignedTo().getId().equals(currentUser.getId())) {
                         throw new BadRequestException("Solo el admin asignado puede modificar este ticket");
                 }
+                checkVersion(ticket, version);
                 return ticket;
+        }
+
+        private void checkVersion(Ticket ticket, Long version) {
+                if (version != null && !version.equals(ticket.getVersion())) {
+                        throw new ConflictException(
+                                        "El ticket ha sido modificado por otra persona. Recarga el ticket e inténtalo de nuevo");
+                }
         }
         
         

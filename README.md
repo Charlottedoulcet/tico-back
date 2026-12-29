@@ -355,7 +355,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
-| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated` y `users.session_version` existen (NOT NULL, con valor por defecto) y que el contexto arranca con `ddl-auto=validate` |
+| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 
 ### Límite de intentos (rate limit)
 
@@ -463,6 +463,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | createdAt      | TIMESTAMP | Auto-generado                                        |
 | updatedAt      | TIMESTAMP | Auto-actualizado                                     |
 | closedAt       | TIMESTAMP | Fecha de cierre                                      |
+| version        | BIGINT    | Bloqueo optimista (`@Version`), NOT NULL, por defecto 0 |
 
 ### ticket_labels (tabla de unión M2M)
 
@@ -527,13 +528,13 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado)                 |
 | GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado |
 | GET    | `/api/tickets/{id}/detail`           | Autenticado | Obtener detalle de un ticket           |
-| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin a un ticket              |
-| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad (409 si el ticket está cerrado) |
-| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado (409 si el ticket está cerrado) |
-| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje (409 si ya está cerrado) |
-| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado                 |
-| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta a ticket              |
-| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta de ticket              |
+| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin (`version` opcional en el body; 409 si está desfasada) |
+| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje (`version` opcional en el body; 409 si está desfasada; 409 si ya está cerrado) |
+| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado (`?version=` opcional; 409 si está desfasada) |
+| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta (`?version=` opcional; 409 si está desfasada) |
+| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta (`?version=` opcional; 409 si está desfasada) |
 
 ### 💬 Mensajes — `/api/tickets/{ticketId}/messages` (Autenticado)
 

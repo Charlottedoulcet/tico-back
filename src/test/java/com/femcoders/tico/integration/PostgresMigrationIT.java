@@ -6,6 +6,7 @@ import com.femcoders.tico.service.EmailService;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -70,7 +71,20 @@ class PostgresMigrationIT {
             assertEquals(0, rs.getInt(1), "database must be empty before Flyway runs");
         }
 
+        // Upgrade path: tickets that exist at V4 must come out of V5 with version 0.
+        flywayConfig().target("4").load().migrate();
+        insertLegacyTickets();
         flyway().migrate();
+    }
+
+    private static void insertLegacyTickets() throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement()) {
+            st.execute("insert into users (name, email, password_hash, created_at) "
+                    + "values ('Legacy', 'legacy@tico.com', 'hash', now())");
+            st.execute("insert into tickets (title, description, priority, status, created_at, created_by) "
+                    + "select 'Legacy ticket ' || n, 'Created before V5', 'LOW', 'OPEN', now(), id "
+                    + "from users, generate_series(1, 2) as n where email = 'legacy@tico.com'");
+        }
     }
 
     @Test
@@ -80,7 +94,7 @@ class PostgresMigrationIT {
 
         MigrationInfo[] applied = flyway().info().applied();
 
-        assertTrue(scripts >= 4);
+        assertTrue(scripts >= 5);
         assertEquals(scripts, applied.length);
         for (MigrationInfo info : applied) {
             assertEquals(MigrationState.SUCCESS, info.getState(), info.getScript());
@@ -89,8 +103,27 @@ class PostgresMigrationIT {
 
     @Test
     void should_have_deactivated_and_session_version_columns_not_null_with_defaults() throws SQLException {
-        assertColumn("deactivated", "boolean", "false");
-        assertColumn("session_version", "integer", "0");
+        assertColumn("users", "deactivated", "boolean", "false");
+        assertColumn("users", "session_version", "integer", "0");
+    }
+
+    @Test
+    void should_have_version_column_on_tickets_bigint_not_null_default_0() throws SQLException {
+        assertColumn("tickets", "version", "bigint", "0");
+    }
+
+    @Test
+    void should_give_version_0_to_tickets_that_existed_before_v5() throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "select count(*) as total, count(version) as with_version, "
+                                + "count(*) filter (where version = 0) as zero "
+                                + "from tickets where title like 'Legacy ticket %'")) {
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt("total"));
+            assertEquals(2, rs.getInt("with_version"));
+            assertEquals(2, rs.getInt("zero"));
+        }
     }
 
     @Test
@@ -106,17 +139,20 @@ class PostgresMigrationIT {
     }
 
     private static Flyway flyway() {
-        return Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration")
-                .load();
+        return flywayConfig().load();
     }
 
-    private static void assertColumn(String column, String type, String defaultValue) throws SQLException {
+    private static FluentConfiguration flywayConfig() {
+        return Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration");
+    }
+
+    private static void assertColumn(String table, String column, String type, String defaultValue) throws SQLException {
         try (Connection c = connection(); Statement st = c.createStatement();
                 ResultSet rs = st.executeQuery(
                         "select data_type, is_nullable, column_default from information_schema.columns "
-                                + "where table_name = 'users' and column_name = '" + column + "'")) {
+                                + "where table_name = '" + table + "' and column_name = '" + column + "'")) {
             assertTrue(rs.next(), column + " column missing");
             assertEquals(type, rs.getString("data_type"));
             assertEquals("NO", rs.getString("is_nullable"));
