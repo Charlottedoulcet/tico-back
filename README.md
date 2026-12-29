@@ -545,9 +545,9 @@ Las peticiones con la cabecera `Authorization: Bearer`, `/login` y las rutas pú
 1. `POST /login` (la cookie queda establecida).
 2. `GET /api/auth/csrf` → `{ "headerName": "X-CSRF-TOKEN", "token": "..." }`.
 3. Enviar el token en la cabecera `X-CSRF-TOKEN` en cada escritura.
-4. Tras un nuevo login (o logout) la prueba anterior deja de valer: pedirla de nuevo.
+4. Tras un nuevo login (o logout) pedir la prueba de nuevo: cada sesión tiene la suya y la anterior deja de valer al cerrar sesión o caducar.
 
-La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada en el servidor.
+La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada en el servidor. Dos logins del mismo usuario en el mismo segundo producen el mismo JWT (mismas claims y expiración al segundo), es decir, la misma credencial, y por tanto la misma prueba.
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
 

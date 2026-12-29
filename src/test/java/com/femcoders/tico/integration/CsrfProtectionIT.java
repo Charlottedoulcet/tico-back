@@ -3,16 +3,21 @@ package com.femcoders.tico.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.containsStringIgnoringCase;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Date;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -22,6 +27,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.UserRole;
@@ -44,6 +51,8 @@ class CsrfProtectionIT {
     private UserRepository userRepository;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Value("${JWT_SECRET}")
+    private String jwtSecret;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
@@ -59,6 +68,64 @@ class CsrfProtectionIT {
         mockMvc.perform(put("/api/notifications/read-all").cookie(new Cookie(COOKIE, jwt)).header(HEADER, "wrong"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().string("Content-Type", containsString("json")));
+    }
+
+    @Test
+    void should_require_proof_on_patch_and_delete_with_cookie() throws Exception {
+        saveUser("f8@test.com", UserRole.ADMIN);
+        String jwt = loginJwt("f8@test.com", "10.3.0.9");
+        String proof = proof(jwt);
+
+        mockMvc.perform(patch("/api/labels/999999/activate").cookie(new Cookie(COOKIE, jwt)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/tickets/999999/labels/1").cookie(new Cookie(COOKIE, jwt)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/labels/999999/activate").cookie(new Cookie(COOKIE, jwt)).header(HEADER, "wrong"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/tickets/999999/labels/1").cookie(new Cookie(COOKIE, jwt)).header(HEADER, "wrong"))
+                .andExpect(status().isForbidden());
+
+        // With the proof the request reaches the controller (the ids do not exist, so the answer is 404).
+        mockMvc.perform(patch("/api/labels/999999/activate").cookie(new Cookie(COOKIE, jwt)).header(HEADER, proof))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/tickets/999999/labels/1").cookie(new Cookie(COOKIE, jwt)).header(HEADER, proof))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void should_not_require_proof_on_public_posts_when_a_valid_session_cookie_is_sent() throws Exception {
+        saveUser("f9@test.com");
+        String jwt = loginJwt("f9@test.com", "10.3.0.10");
+
+        mockMvc.perform(post("/api/auth/password/request").cookie(new Cookie(COOKIE, jwt))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"nobody@test.com\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/auth/password/confirm").cookie(new Cookie(COOKIE, jwt))
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().is4xxClientError())
+                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+        mockMvc.perform(post("/api/activation/resend").cookie(new Cookie(COOKIE, jwt))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"nobody@test.com\"}"))
+                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+        mockMvc.perform(post("/api/activation/activate").cookie(new Cookie(COOKIE, jwt))
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+    }
+
+    @Test
+    void should_give_no_access_with_old_proof_when_cookie_is_expired() throws Exception {
+        User user = saveUser("f10@test.com");
+        String jwt = loginJwt("f10@test.com", "10.3.0.11");
+        String proof = proof(jwt);
+        String expired = JWT.create().withSubject(user.getEmail()).withClaim("userId", user.getId())
+                .withArrayClaim("roles", new String[] { "ROLE_EMPLOYEE" })
+                .withClaim("sv", user.getSessionVersion())
+                .withExpiresAt(new Date(System.currentTimeMillis() - 60000))
+                .sign(Algorithm.HMAC256(jwtSecret));
+
+        int code = mockMvc.perform(put("/api/notifications/read-all").cookie(new Cookie(COOKIE, expired))
+                .header(HEADER, proof)).andReturn().getResponse().getStatus();
+        assertThat(code).isIn(401, 403);
     }
 
     @Test
@@ -170,12 +237,16 @@ class CsrfProtectionIT {
     }
 
     private User saveUser(String email) {
+        return saveUser(email, UserRole.EMPLOYEE);
+    }
+
+    private User saveUser(String email, UserRole role) {
         User user = new User();
         user.setName("Test User");
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode("Password1!"));
         user.setIsActive(true);
-        user.getRoles().add(UserRole.EMPLOYEE);
+        user.getRoles().add(role);
         return userRepository.save(user);
     }
 }
