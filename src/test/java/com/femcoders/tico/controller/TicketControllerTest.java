@@ -28,6 +28,7 @@ import com.femcoders.tico.dto.request.ChangePriorityRequest;
 import com.femcoders.tico.dto.request.ChangeStatusRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
@@ -45,6 +46,8 @@ class TicketControllerTest {
 
     @InjectMocks
     private TicketController ticketController;
+
+    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null);
 
     private TicketResponse ticketResponse;
 
@@ -76,9 +79,9 @@ class TicketControllerTest {
     void whenGetAllTickets_thenReturns200() {
         PageRequest pageable = PageRequest.of(0, 20);
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
-        when(ticketService.getAllTickets(pageable)).thenReturn(page);
+        when(ticketService.getAllTickets(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getAllTickets(null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(1, result.getBody().getContent().size());
@@ -89,9 +92,9 @@ class TicketControllerTest {
     void whenGetMyTickets_thenReturns200() {
         PageRequest pageable = PageRequest.of(0, 20);
         Page<TicketResponse> page = new PageImpl<>(List.of(ticketResponse));
-        when(ticketService.getTicketsByUser(pageable)).thenReturn(page);
+        when(ticketService.getTicketsByUser(NO_FILTER, pageable)).thenReturn(page);
 
-        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(pageable);
+        ResponseEntity<Page<TicketResponse>> result = ticketController.getMyTickets(null, null, null, null, null, pageable);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
     }
