@@ -241,6 +241,30 @@ class TicketMessageFlowIT {
                 .getTotalElements());
     }
 
+    @Test
+    void should_accept_message_of_exactly_2000_characters() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "a".repeat(2000), null)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void should_return_400_with_content_error_when_message_has_2001_characters() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "a".repeat(2001), null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.content").value(
+                        org.hamcrest.Matchers.containsString("2000")));
+    }
+
     private String body(Long ticketId, String content, Long recipientId) throws Exception {
         Map<String, Object> map = new HashMap<>();
         map.put("ticketId", ticketId);
