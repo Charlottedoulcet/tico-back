@@ -211,6 +211,33 @@ class TicketMessageFlowIT {
     }
 
     @Test
+    void should_read_and_answer_another_users_ticket_when_user_has_admin_and_employee_roles() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        User dual = saveUser("dual@test.com", UserRole.ADMIN);
+        dual.getRoles().add(UserRole.EMPLOYEE);
+        dual = userRepository.save(dual);
+        ticketRepository.findById(ticketId).orElseThrow().setAssignedTo(dual);
+        ticketRepository.flush();
+        String dualToken = jwtTokenService.createToken(
+                dual.getEmail(), dual.getId(), Set.of("ROLE_ADMIN", "ROLE_EMPLOYEE"), dual.getSessionVersion());
+
+        mockMvc.perform(get("/api/tickets/{id}/detail", ticketId)
+                .header("Authorization", "Bearer " + dualToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + dualToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + dualToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Respuesta de usuario con ambos roles.", null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.content").value("Respuesta de usuario con ambos roles."));
+    }
+
+    @Test
     void should_deny_read_and_post_when_user_has_no_role() throws Exception {
         Long ticketId = createTicketAndAssignAdmin();
         User roleless = new User();
