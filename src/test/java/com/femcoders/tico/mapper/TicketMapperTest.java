@@ -58,6 +58,7 @@ class TicketMapperTest {
         assertEquals(1L, result.id());
         assertEquals("Titulo test", result.title());
         assertEquals(TicketStatus.OPEN, result.status());
+        assertEquals(5L, result.createdById());
         assertEquals("Employee Test", result.createdByName());
         assertEquals(2L, result.assignedToId());
         assertEquals("Admin Test", result.assignedToName());
@@ -72,6 +73,7 @@ class TicketMapperTest {
 
         assertEquals(1, result.labels().size());
         LabelSummary label = result.labels().iterator().next();
+        assertEquals(7L, label.id());
         assertEquals("Bug", label.name());
         assertEquals("#FF0000", label.color());
         assertTrue(label.isActive());
@@ -110,6 +112,7 @@ class TicketMapperTest {
 
     private Ticket buildTicket() {
         User employee = new User();
+        employee.setId(5L);
         employee.setName("Employee Test");
         employee.setEmail("employee@test.com");
         employee.setPasswordHash("hash");
@@ -121,6 +124,7 @@ class TicketMapperTest {
         admin.setPasswordHash("hash");
 
         Label label = new Label();
+        label.setId(7L);
         label.setName("Bug");
         label.setColor("#FF0000");
         label.setIsActive(true);

@@ -2,7 +2,10 @@ package com.femcoders.tico.controller;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -17,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +32,7 @@ import com.femcoders.tico.dto.request.ChangePriorityRequest;
 import com.femcoders.tico.dto.request.ChangeStatusRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.response.LabelSummary;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
@@ -53,7 +58,7 @@ class TicketControllerTest {
         ticketResponse = new TicketResponse(
                 1L, "Titulo test", "Descripcion test larga",
                 TicketStatus.OPEN, TicketPriority.MEDIUM,
-                "Employee Test", null, null,
+                1L, "Employee Test", null, null,
                 Set.of(), null, null, null, null, null, 0L);
     }
 
@@ -250,5 +255,42 @@ class TicketControllerTest {
         mockMvc.perform(patch("/api/tickets/1/close").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"closingMessage\":\"Otra vez\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void whenTicketsAreReturned_thenJsonHasCreatedByIdAndLabelId() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(ticketController)
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+        TicketResponse withLabel = new TicketResponse(
+                1L, "Titulo test", "Descripcion test larga",
+                TicketStatus.OPEN, TicketPriority.MEDIUM,
+                5L, "Employee Test", null, null,
+                Set.of(new LabelSummary(9L, "Bug", "#FF0000", true)),
+                null, null, null, null, null, 0L);
+        when(ticketService.getTicketById(1L)).thenReturn(withLabel);
+        when(ticketService.getAllTickets(any())).thenReturn(new PageImpl<>(List.of(withLabel), PageRequest.of(0, 20), 1));
+        when(ticketService.createTicket(any())).thenReturn(withLabel);
+        when(ticketService.changeStatus(1L, TicketStatus.IN_PROGRESS, null)).thenReturn(withLabel);
+
+        mockMvc.perform(get("/api/tickets/1/detail"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdById").value(5))
+                .andExpect(jsonPath("$.createdByName").value("Employee Test"))
+                .andExpect(jsonPath("$.labels[0].id").value(9))
+                .andExpect(jsonPath("$.labels[0].name").value("Bug"));
+        mockMvc.perform(get("/api/tickets"))
+                .andExpect(jsonPath("$.content[0].createdById").value(5))
+                .andExpect(jsonPath("$.content[0].labels[0].id").value(9));
+        mockMvc.perform(post("/api/tickets").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Titulo test\",\"description\":\"Descripcion test larga\",\"priority\":\"HIGH\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.createdById").value(5))
+                .andExpect(jsonPath("$.labels[0].id").value(9));
+        mockMvc.perform(patch("/api/tickets/1/status").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdById").value(5))
+                .andExpect(jsonPath("$.labels[0].id").value(9));
     }
 }
