@@ -1,5 +1,7 @@
 package com.femcoders.tico.utils;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -35,11 +37,18 @@ public class EmailTemplateBuilder {
     }
 
     public String activationLink(String toEmail) {
-        return frontendUrl + "/activation?email=" + toEmail;
+        return frontendUrl + "/activation?email=" + encode(toEmail);
     }
 
     public String resetLink(String toEmail) {
-        return frontendUrl + "/reset-password?email=" + toEmail;
+        return frontendUrl + "/reset-password?email=" + encode(toEmail);
+    }
+
+    private static String encode(String value) {
+        // URLEncoder writes a space as "+" and leaves "'" as is; both must be percent-encoded.
+        return URLEncoder.encode(value, StandardCharsets.UTF_8)
+                .replace("+", "%20")
+                .replace("'", "%27");
     }
 
     public String code(String code) {
