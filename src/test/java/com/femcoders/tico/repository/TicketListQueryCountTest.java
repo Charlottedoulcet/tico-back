@@ -1,10 +1,8 @@
 package com.femcoders.tico.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Function;
 
 import org.hibernate.SessionFactory;
@@ -18,43 +16,52 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.mapper.TicketMapperImpl;
+import com.femcoders.tico.service.AuthService;
+import com.femcoders.tico.service.NotificationService;
+import com.femcoders.tico.service.TicketServiceImpl;
 
 import jakarta.persistence.EntityManager;
 
+/**
+ * Query counts of the paged ticket lists, through the service. Every ticket has its own creator or assignee
+ * (where the method allows it) and two labels of its own, so a query per row would show up in the count.
+ */
 @DataJpaTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @ActiveProfiles("test")
-@Import(TicketMapperImpl.class)
+@Import({ TicketServiceImpl.class, TicketMapperImpl.class })
 class TicketListQueryCountTest {
 
+    private static final int MAX_PAGE = 100;
+
+    @MockitoBean private AuthService authService;
+    @MockitoBean private NotificationService notificationService;
+
+    @Autowired private TicketServiceImpl ticketService;
     @Autowired private TicketRepository ticketRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private LabelRepository labelRepository;
-    @Autowired private TicketMapperImpl ticketMapper;
     @Autowired private EntityManager entityManager;
 
-    private User creator;
-    private User assignee;
+    private User owner;
+    private User admin;
 
     @BeforeEach
     void setUp() {
-        creator = newUser("creator@test.com");
-        assignee = newUser("assignee@test.com");
-        for (int i = 0; i < 20; i++) {
-            Ticket t = new Ticket();
-            t.setTitle(String.format("Ticket %02d", i));
-            t.setDescription("d");
-            t.setCreatedBy(creator);
-            t.setAssignedTo(assignee);
-            // Distinct labels per ticket so batching cannot hide per-row queries.
-            t.getLabels().add(newLabel("L" + i + "a"));
-            t.getLabels().add(newLabel("L" + i + "b"));
-            ticketRepository.save(t);
+        owner = newUser("owner@test.com");
+        admin = newUser("admin@test.com");
+        for (int i = 0; i < MAX_PAGE; i++) {
+            // getAllTickets: everything differs. getTicketsByUser: same creator, own assignee.
+            // getTicketsByAdmin: same assignee, own creator.
+            newTicket("A-%03d".formatted(i), newUser("ac" + i + "@test.com"), newUser("aa" + i + "@test.com"));
+            newTicket("U-%03d".formatted(i), owner, newUser("ua" + i + "@test.com"));
+            newTicket("M-%03d".formatted(i), newUser("mc" + i + "@test.com"), admin);
         }
         entityManager.flush();
         entityManager.clear();
@@ -68,6 +75,17 @@ class TicketListQueryCountTest {
         return userRepository.save(u);
     }
 
+    private void newTicket(String title, User createdBy, User assignedTo) {
+        Ticket t = new Ticket();
+        t.setTitle(title);
+        t.setDescription("d");
+        t.setCreatedBy(createdBy);
+        t.setAssignedTo(assignedTo);
+        t.getLabels().add(newLabel(title + "-a"));
+        t.getLabels().add(newLabel(title + "-b"));
+        ticketRepository.save(t);
+    }
+
     private Label newLabel(String name) {
         Label l = new Label();
         l.setName(name);
@@ -75,59 +93,51 @@ class TicketListQueryCountTest {
         return labelRepository.save(l);
     }
 
-    private Statistics stats() {
-        return entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    }
-
-    /** Runs the paged call plus the mapping the service does, and returns the SQL statement count. */
-    private long statementsFor(int size, Function<PageRequest, Page<Ticket>> call, List<TicketResponse> out) {
+    private long statementsFor(int size, Function<PageRequest, Page<TicketResponse>> call, int expectedItems) {
         entityManager.clear();
-        stats().clear();
-        Page<Ticket> page = call.apply(PageRequest.of(0, size, Sort.by("title")));
-        page.map(ticketMapper::toResponseDTO).forEach(out::add);
-        return stats().getPrepareStatementCount();
+        Statistics stats = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
+        Page<TicketResponse> page = call.apply(PageRequest.of(0, size, Sort.by("title")));
+        long count = stats.getPrepareStatementCount();
+        assertEquals(expectedItems, page.getContent().size());
+        page.getContent().forEach(r -> assertEquals(2, r.labels().size()));
+        return count;
     }
 
-    private void assertQueryCountIndependentOfPageSize(Function<PageRequest, Page<Ticket>> call) {
-        List<TicketResponse> small = new ArrayList<>();
-        List<TicketResponse> big = new ArrayList<>();
-        long smallCount = statementsFor(5, call, small);
-        long bigCount = statementsFor(20, call, big);
+    private void assertQueryCountIndependentOfPageSize(Function<PageRequest, Page<TicketResponse>> call) {
+        long small = statementsFor(5, call, 5);
+        long mid = statementsFor(20, call, 20);
+        long big = statementsFor(MAX_PAGE, call, MAX_PAGE);
 
-        assertEquals(5, small.size());
-        assertEquals(20, big.size());
-        assertEquals(smallCount, bigCount);
-    }
-
-    @Test
-    void should_run_same_number_of_queries_for_any_page_size_in_find_all() {
-        assertQueryCountIndependentOfPageSize(p -> ticketRepository.findAll(p));
+        assertEquals(small, mid);
+        assertEquals(small, big);
     }
 
     @Test
-    void should_run_same_number_of_queries_for_any_page_size_by_creator() {
-        assertQueryCountIndependentOfPageSize(p -> ticketRepository.findByCreatedById(creator.getId(), p));
+    void should_run_same_number_of_queries_for_any_page_size_in_get_all_tickets() {
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getAllTickets(p));
     }
 
     @Test
-    void should_run_same_number_of_queries_for_any_page_size_by_assignee() {
-        assertQueryCountIndependentOfPageSize(p -> ticketRepository.findByAssignedToId(assignee.getId(), p));
+    void should_run_same_number_of_queries_for_any_page_size_in_get_tickets_by_user() {
+        when(authService.getAuthenticatedUser()).thenReturn(owner);
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByUser(p));
+    }
+
+    @Test
+    void should_run_same_number_of_queries_for_any_page_size_in_get_tickets_by_admin() {
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByAdmin(p));
     }
 
     @Test
     void should_keep_total_order_and_all_labels_in_paged_list() {
-        List<TicketResponse> out = new ArrayList<>();
-        entityManager.clear();
-        Page<Ticket> page = ticketRepository.findAll(PageRequest.of(1, 5, Sort.by("title")));
-        page.map(ticketMapper::toResponseDTO).forEach(out::add);
+        Page<TicketResponse> page = ticketService.getAllTickets(PageRequest.of(1, 5, Sort.by("title")));
 
-        assertEquals(20, page.getTotalElements());
-        assertEquals(4, page.getTotalPages());
-        assertEquals(5, out.size());
-        assertEquals("Ticket 05", out.get(0).title());
-        assertEquals("Ticket 09", out.get(4).title());
-        out.forEach(r -> assertEquals(2, r.labels().size()));
-        assertTrue(out.get(0).createdByName().contains("creator"));
-        assertEquals(assignee.getId(), out.get(0).assignedToId());
+        assertEquals(3 * MAX_PAGE, page.getTotalElements());
+        assertEquals(5, page.getContent().size());
+        assertEquals("A-005", page.getContent().get(0).title());
+        assertEquals("A-009", page.getContent().get(4).title());
+        page.getContent().forEach(r -> assertEquals(2, r.labels().size()));
     }
 }

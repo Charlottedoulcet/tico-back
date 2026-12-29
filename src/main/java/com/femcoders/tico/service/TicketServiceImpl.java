@@ -92,7 +92,7 @@ public class TicketServiceImpl implements TicketService {
         @Override
         @Transactional(readOnly = true)
         public Page<TicketResponse> getAllTickets(Pageable pageable) {
-                return ticketsRepository.findAll(pageable)
+                return withLabels(ticketsRepository.findAll(pageable))
                                 .map(ticketMapper::toResponseDTO);
         }
 
@@ -100,7 +100,7 @@ public class TicketServiceImpl implements TicketService {
         @Transactional(readOnly = true)
         public Page<TicketResponse> getTicketsByUser(Pageable pageable) {
                 User user = authService.getAuthenticatedUser();
-                return ticketsRepository.findByCreatedById(user.getId(), pageable)
+                return withLabels(ticketsRepository.findByCreatedById(user.getId(), pageable))
                                 .map(ticketMapper::toResponseDTO);
         }
 
@@ -108,8 +108,17 @@ public class TicketServiceImpl implements TicketService {
         @Transactional(readOnly = true)
         public Page<TicketResponse> getTicketsByAdmin(Pageable pageable) {
                 User admin = authService.getAuthenticatedUser();
-                return ticketsRepository.findByAssignedToId(admin.getId(), pageable)
+                return withLabels(ticketsRepository.findByAssignedToId(admin.getId(), pageable))
                                 .map(ticketMapper::toResponseDTO);
+        }
+
+        // One extra query for the whole page: it fills the labels of the tickets already loaded,
+        // so the number of queries does not depend on the page size.
+        private Page<Ticket> withLabels(Page<Ticket> page) {
+                if (page.hasContent()) {
+                        ticketsRepository.findWithLabelsByIdIn(page.getContent().stream().map(Ticket::getId).toList());
+                }
+                return page;
         }
 
         @Override

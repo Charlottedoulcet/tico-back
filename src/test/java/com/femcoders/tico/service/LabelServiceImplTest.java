@@ -79,7 +79,6 @@ class LabelServiceImplTest {
         when(labelRepository.existsByNameIgnoreCase("Software")).thenReturn(false);
         when(labelMapper.toEntity(mockRequest)).thenReturn(mockLabel);
         when(labelRepository.save(mockLabel)).thenReturn(mockLabel);
-        when(labelMapper.toResponseDto(mockLabel, 0L, 0L)).thenReturn(mockResponse);
 
         LabelResponse result = labelService.createLabel(mockRequest);
 

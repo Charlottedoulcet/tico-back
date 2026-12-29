@@ -40,7 +40,7 @@ public class LabelServiceImpl implements LabelService {
 
     Label savedLabel = labelRepository.save(labelEntity);
 
-    return labelMapper.toResponseDto(savedLabel, 0L, 0L);
+    return toResponse(savedLabel, 0L, 0L);
   }
 
   @Override
@@ -52,14 +52,7 @@ public class LabelServiceImpl implements LabelService {
   private Page<LabelResponse> toResponsesWithCounts(Page<Label> labels) {
     LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
         ticketRepository.countTicketsGroupedByLabelAndStatus());
-    return labels.map(label -> new LabelResponse(
-        label.getId(),
-        label.getName(),
-        label.getColor(),
-        label.getCreatedAt(),
-        label.getIsActive(),
-        counts.activeFor(label.getId()),
-        counts.closedFor(label.getId())));
+    return labels.map(label -> toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId())));
   }
 
   @Override
@@ -68,8 +61,7 @@ public class LabelServiceImpl implements LabelService {
     LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
         ticketRepository.countTicketsGroupedByLabelAndStatus());
     return labelRepository.findByIsActiveTrue().stream()
-        .map(label -> labelMapper.toResponseDto(label, counts.activeFor(label.getId()),
-            counts.closedFor(label.getId())))
+        .map(label -> toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId())))
         .toList();
   }
 
@@ -118,7 +110,18 @@ public class LabelServiceImpl implements LabelService {
   private LabelResponse toResponseWithCounts(Label label) {
     LabelTicketCountsResponse counts = LabelTicketCountsResponse.from(
         ticketRepository.countTicketsByStatusForLabel(label.getId()));
-    return labelMapper.toResponseDto(label, counts.activeFor(label.getId()), counts.closedFor(label.getId()));
+    return toResponse(label, counts.activeFor(label.getId()), counts.closedFor(label.getId()));
+  }
+
+  private LabelResponse toResponse(Label label, long activeTickets, long closedTickets) {
+    return new LabelResponse(
+        label.getId(),
+        label.getName(),
+        label.getColor(),
+        label.getCreatedAt(),
+        label.getIsActive(),
+        activeTickets,
+        closedTickets);
   }
 
 }

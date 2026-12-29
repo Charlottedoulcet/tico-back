@@ -1,5 +1,6 @@
 package com.femcoders.tico.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
@@ -18,6 +19,9 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
         @EntityGraph(attributePaths = { "labels", "createdBy", "assignedTo" })
         public List<Ticket> findAll();
+
+        @EntityGraph(attributePaths = { "labels" })
+        public List<Ticket> findWithLabelsByIdIn(Collection<Long> ids);
 
         @Override
         @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
