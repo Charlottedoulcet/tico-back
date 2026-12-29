@@ -311,11 +311,19 @@ ADMIN_PASSWORD=una_contraseña_segura
 ./mvnw spring-boot:run
 ```
 
-Las tablas se crean automáticamente al iniciar: Flyway aplica la migración inicial
-(`src/main/resources/db/migration/V1__init_schema.sql`) y Hibernate solo valida que las
-entidades coincidan con el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de
-esquema futuros, añade una nueva migración `V2__...sql` en esa carpeta en vez de dejar que
-Hibernate lo haga automáticamente.
+Las tablas se crean automáticamente al iniciar: Flyway aplica las migraciones de
+`src/main/resources/db/migration/` y Hibernate solo valida que las entidades coincidan con
+el esquema (`ddl-auto=validate`), sin alterarlo. Para cambios de esquema futuros, añade una
+nueva migración con el siguiente número (`V9__...sql`) en vez de dejar que Hibernate lo haga
+automáticamente.
+
+`V8` hace que el email sea único sin distinguir mayúsculas (solo PostgreSQL). Si ya hay dos
+emails que solo difieren en mayúsculas, el arranque falla con `V8 stopped: ...` y los lista:
+no se modifica nada, hay que corregirlos a mano.
+
+`V6` añade reglas de integridad. Si los datos existentes ya rompen una, el arranque falla con
+un mensaje `V6 stopped: ...` que indica las filas afectadas: no se borra nada, hay que
+corregirlas a mano y volver a arrancar.
 La API estará disponible en `http://localhost:8080`.
 La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 
@@ -325,13 +333,13 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 ./mvnw test
 ```
 
-`PostgresMigrationIT` necesita **Docker en ejecución**: levanta un PostgreSQL real con Testcontainers. Sin Docker, ese test falla. Para saltarlo (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
+`PostgresMigrationIT`, `PostgresV6MigrationIT` y `PostgresV8MigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
 
 ---
 
 ## 🧪 Tests
 
-El proyecto cuenta con **41 clases de test** organizadas en cinco niveles:
+El proyecto cuenta con **42 clases de test** organizadas en cinco niveles:
 
 | Nivel            | Herramientas                               | Qué prueban                                                    |
 | ---------------- | ------------------------------------------ | -------------------------------------------------------------- |
@@ -344,26 +352,30 @@ El proyecto cuenta con **41 clases de test** organizadas en cinco niveles:
 
 ### Tests de integración
 
-Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, que usa PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
+Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT` y `PostgresV6MigrationIT`, que usan PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo o email inexistente devuelven 401; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
+| `LoginFlowIT`              | Login correcto devuelve 200 con JWT en cabecera `Authorization`; contraseña incorrecta, usuario inactivo/desactivado o email inexistente devuelven 401 con el mismo mensaje, sin el email; tras 5 fallos el 6.º intento (incluso con la contraseña correcta) devuelve 429, otro email u otra IP no se bloquean y un login correcto reinicia el contador |
 | `UserCreationFlowIT`       | ADMIN crea usuario (queda inactivo y se genera token de activación en BD); EMPLOYEE recibe 403; sin autenticación recibe 401; email inválido, nombre vacío o roles vacíos devuelven 400 |
-| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; el 4.º reenvío devuelve 429 sin enviar email; con el limitador real, el 4.º reseteo devuelve 429 y reenvíos de activación + reseteos comparten el máximo de 3; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
+| `ActivationFlowIT`         | Token válido activa el usuario y persiste la nueva contraseña con BCrypt; token expirado devuelve 400 sin activar; reenvío de código genera un nuevo token distinto; reseteo de contraseña actualiza el hash en BD; tras 5 códigos incorrectos el código correcto devuelve 429 (cuenta inactiva / contraseña sin cambios); los intentos fallidos persisten en `failed_attempts`; un código nuevo empieza en 0; reenvío y solicitud de reseteo devuelven el mismo 200 vacío para emails inexistentes, activos, inactivos y desactivados, y solo envían email cuando corresponde; el 4.º reenvío o reseteo del mismo email devuelve 429 (también si no existe); con el limitador real, reenvíos de activación + reseteos comparten el máximo de 3 emails y al agotarse devuelven 200 sin enviar; un reseteo de una cuenta inactiva no consume el límite; un código ya usado se trata como inexistente (404, no suma intentos); intentos concurrentes con código incorrecto se cuentan todos |
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
-| `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
+| `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
-| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated` y `users.session_version` existen (NOT NULL, con valor por defecto) y que el contexto arranca con `ddl-auto=validate` |
+| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
+| `PostgresV6MigrationIT`    | Con Docker, actualiza una base de datos en V5 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
+| `PostgresV8MigrationIT`    | Con Docker, con dos emails que solo difieren en mayúsculas, `V8` falla nombrándolos y conserva las dos filas |
+| `UserEmailChangeFlowIT`    | Al cambiar el email de un usuario, sus sesiones abiertas dejan de valer (401), aunque el email antiguo se asigne a otra persona |
 
 ### Límite de intentos (rate limit)
 
+- **Emails de usuario**: no distinguen mayúsculas y se guardan en minúsculas. Cambiar el email de un usuario cierra sus sesiones abiertas.
 - **Login**: cada intento se cuenta antes de comprobar la contraseña (sin bloqueos durante la autenticación). Con 5 intentos del mismo email (sin distinguir mayúsculas) desde la misma IP (`request.getRemoteAddr()`) en 15 minutos, los siguientes se rechazan durante 15 minutos desde el 5.º; además, 20 intentos desde la misma IP (con cualquier email) bloquean esa IP 15 minutos. La respuesta es 429 con un mensaje en español, incluso si la contraseña es correcta. Un login correcto borra el contador del email+IP y devuelve su intento al contador de la IP. Un email de más de 254 caracteres, un cuerpo mal formado o de más de 8 KB recibe 401 y cuenta solo para el límite de la IP.
 - **Códigos**: un código incorrecto o caducado suma 1 a `failed_attempts`; desde 5 el código se rechaza con 429 y hay que pedir uno nuevo. El token se bloquea y se recarga con una fila bloqueada (`PESSIMISTIC_WRITE`) para que los intentos simultáneos no se pisen; un token que ya se ha usado deja de existir como código pendiente (404). Cualquiera que conozca el email puede agotar los intentos del código actual; la recuperación es pedir un código nuevo (sujeto al límite de 3 emails).
-- **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; es independiente de la cuota de emails.
+- **Solicitudes de reseteo**: antes de buscar al usuario se aplica una cuota propia de 3 solicitudes por email (sin distinguir mayúsculas) cada 15 minutos, también para emails inexistentes o inactivos; el reenvío de activación tiene su propia cuota igual. Son la única fuente de 429 en esos endpoints y no dependen de la cuenta; son independientes de la cuota de emails.
 - **Contadores de emails**: crear el contador de un email nuevo consume un cupo de 20 contadores nuevos cada 15 minutos por IP; si se agota, la petición recibe 429. Una tarea programada elimina cada 15 minutos los contadores caducados. Atacar desde muchas IPs a la vez puede hacer crecer la memoria (aceptado: una sola instancia).
-- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Un reseteo solo consume el límite si la cuenta existe y está activa (así no se puede bloquear el reenvío de activación de otra persona).
+- **Emails**: máximo 3 emails por cuenta cada 15 minutos, compartidos entre reenvío de activación y reseteo de contraseña. Solo consume el límite un email que realmente se va a enviar (así no se puede bloquear el reenvío de activación de otra persona); si se agota, no se envía nada y la respuesta sigue siendo 200.
 - El estado se guarda en memoria: se reinicia con la aplicación y es por instancia.
 
 ---
@@ -440,7 +452,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | -------------- | --------- | -------------------------------------------------------------------- |
 | id             | BIGINT PK | Auto-generado                                                        |
 | user_id        | BIGINT FK | → users                                                              |
-| code           | VARCHAR(6)| Código enviado por email                                             |
+| code           | VARCHAR(100)| Hash BCrypt del código (el código en claro solo se envía por email) |
 | type           | VARCHAR   | ACTIVATION o RESET                                                   |
 | expires_at     | TIMESTAMP | Caduca a los 30 minutos                                              |
 | used           | BOOLEAN   | `true` cuando se usa o se invalida                                   |
@@ -463,6 +475,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | createdAt      | TIMESTAMP | Auto-generado                                        |
 | updatedAt      | TIMESTAMP | Auto-actualizado                                     |
 | closedAt       | TIMESTAMP | Fecha de cierre                                      |
+| version        | BIGINT    | Bloqueo optimista (`@Version`), NOT NULL, por defecto 0 |
 
 ### ticket_labels (tabla de unión M2M)
 
@@ -507,8 +520,8 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
-| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos |
-| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email        |
+| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization`. Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
+| POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
 
 ### ✉️ Activación de cuenta — `/api/activation` (Público)
@@ -516,24 +529,24 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | Método | Endpoint                   | Descripción                                  |
 | ------ | -------------------------- | -------------------------------------------- |
 | POST   | `/api/activation/activate` | Activar cuenta con código recibido por email |
-| POST   | `/api/activation/resend`   | Reenviar código de activación                |
+| POST   | `/api/activation/resend`   | Reenviar código de activación; responde 200 vacío exista o no la cuenta |
 
 ### 🎫 Tickets — `/api/tickets` (Autenticado)
 
 | Método | Endpoint                             | Acceso      | Descripción                            |
 | ------ | ------------------------------------ | ----------- | -------------------------------------- |
-| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket                  |
+| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket (`labelIds` obligatorio: al menos una etiqueta activa; 400 si alguna etiqueta no existe o está inactiva) |
 | GET    | `/api/tickets`                       | ADMIN       | Listar todos los tickets (paginado)    |
 | GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado)                 |
 | GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado |
 | GET    | `/api/tickets/{id}/detail`           | Autenticado | Obtener detalle de un ticket           |
-| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin a un ticket              |
-| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad                      |
-| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado                         |
-| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje              |
-| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado                 |
-| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta a ticket              |
-| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta de ticket              |
+| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin (solo admins activos, si no 400; `version` opcional en el body; 409 si está desfasada) |
+| PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
+| PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje (`version` opcional en el body; 409 si está desfasada; 409 si ya está cerrado) |
+| PATCH  | `/api/tickets/{id}/reopen`           | Autenticado | Reabrir ticket cerrado (`?version=` opcional; 409 si está desfasada) |
+| POST   | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Asignar etiqueta (`?version=` opcional; 409 si está desfasada) |
+| DELETE | `/api/tickets/{id}/labels/{labelId}` | ADMIN       | Quitar etiqueta (`?version=` opcional; 409 si está desfasada) |
 
 ### 💬 Mensajes — `/api/tickets/{ticketId}/messages` (Autenticado)
 
@@ -562,7 +575,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | GET    | `/api/users`             | Listar todos los usuarios (paginado)                                |
 | GET    | `/api/users/admins`      | Listar todos los administradores                                    |
 | GET    | `/api/users/{id}`        | Obtener usuario por ID                                              |
-| PUT    | `/api/users/{id}`        | Editar usuario                                                      |
+| PUT    | `/api/users/{id}`        | Editar usuario. Quitar el rol ADMIN se rechaza (409) mientras tenga tickets abiertos asignados; reasígnalos antes con `assign-admin` |
 | PATCH  | `/api/users/{id}/active` | Activar / desactivar usuario (con reasignación opcional de tickets) |
 
 ### 🔔 Notificaciones — `/api/notifications` (Autenticado)

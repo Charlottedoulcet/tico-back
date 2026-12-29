@@ -7,6 +7,7 @@ import com.femcoders.tico.security.CustomAuthenticationManager;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.service.ActivationService;
 import com.femcoders.tico.service.RateLimiterService;
+import com.femcoders.tico.service.VerificationGate;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
@@ -34,6 +35,11 @@ class ActivationControllerTest {
         @Bean
         ExceptionResponseBuilder exceptionResponseBuilder() {
             return new ExceptionResponseBuilder();
+        }
+
+        @Bean
+        VerificationGate verificationGate() {
+            return new VerificationGate();
         }
     }
 

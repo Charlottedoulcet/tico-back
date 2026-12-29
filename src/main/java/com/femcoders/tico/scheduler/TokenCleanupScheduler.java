@@ -1,7 +1,6 @@
 package com.femcoders.tico.scheduler;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,7 +9,6 @@ import org.springframework.stereotype.Component;
 
 import lombok.RequiredArgsConstructor;
 
-import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 
 @Component
@@ -23,12 +21,10 @@ public class TokenCleanupScheduler {
 
   @Scheduled(cron = "0 0 3 * * *")
   public void cleanExpiredTokens() {
-    List<ActivationToken> toDelete =
-        activationTokenRepository.findAllByUsedTrueOrExpiresAtBefore(LocalDateTime.now());
+    int deleted = activationTokenRepository.deleteUsedOrExpired(LocalDateTime.now());
 
-    if (!toDelete.isEmpty()) {
-      activationTokenRepository.deleteAll(toDelete);
-      log.info("[TokenCleanup] Eliminados {} tokens usados/expirados", toDelete.size());
+    if (deleted > 0) {
+      log.info("[TokenCleanup] Eliminados {} tokens usados/expirados", deleted);
     } else {
       log.info("[TokenCleanup] No hay tokens que limpiar");
     }

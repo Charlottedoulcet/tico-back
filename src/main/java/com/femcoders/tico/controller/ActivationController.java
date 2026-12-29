@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.femcoders.tico.dto.request.ActivationRequest;
 import com.femcoders.tico.dto.request.ResendCodeRequest;
 import com.femcoders.tico.service.ActivationService;
+import com.femcoders.tico.service.VerificationGate;
 
 import org.springframework.web.bind.annotation.RequestBody;
 import jakarta.validation.Valid;
@@ -20,10 +21,11 @@ import jakarta.validation.Valid;
 public class ActivationController {
 
   private final ActivationService activationService;
+  private final VerificationGate verificationGate;
 
   @PostMapping("/activate")
   public ResponseEntity<Void> activate(@Valid @RequestBody ActivationRequest dto) {
-    activationService.activateAccount(dto);
+    verificationGate.run(() -> activationService.activateAccount(dto));
     return ResponseEntity.ok().build();
   }
 

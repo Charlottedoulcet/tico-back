@@ -63,9 +63,13 @@ class ActivationServiceImplTest {
         user.setEmail("ana@tico.com");
         user.setIsActive(false);
 
+        // The per-email allowance of the resend has its own prefixed key; by default it has room.
+        lenient().when(rateLimiterService.tryConsume(anyString())).thenReturn(true);
+
         validToken = new ActivationToken();
         validToken.setUser(user); 
-        validToken.setCode("ABC123");
+        validToken.setCode("hash_ABC123");
+        lenient().when(passwordEncoder.matches("ABC123", "hash_ABC123")).thenReturn(true);
         validToken.setType(TokenType.ACTIVATION);
         validToken.setExpiresAt(LocalDateTime.now().plusMinutes(20)); 
         validToken.setUsed(false); 
@@ -144,19 +148,24 @@ class ActivationServiceImplTest {
 
 
     @Test
-    void resendCode_whenUserNotFound_throwsNotFoundException() {
+    void resendCode_whenUserNotFound_doesNothingAndDoesNotThrow() {
         when(userRepository.findByEmailIgnoreCase("noexiste@tico.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> activationService.resendCode("noexiste@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("noexiste@tico.com"));
+
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
-    void resendCode_whenAccountAlreadyActive_throwsIllegalState() {
+    void resendCode_whenAccountAlreadyActive_doesNothingAndDoesNotThrow() {
         user.setIsActive(true);
-
         when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
-        assertThrows(IllegalStateException.class, () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
+
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
+        verify(tokenRepository, never()).save(any());
     }
 
     @Test
@@ -173,16 +182,14 @@ class ActivationServiceImplTest {
 
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
-    void resendCode_whenUserDeactivated_throwsSameErrorAsUnknownEmailAndDoesNothing(boolean wasActivated) {
+    void resendCode_whenUserDeactivated_doesNothingAndDoesNotThrow(boolean wasActivated) {
         user.setIsActive(wasActivated);
         user.setDeactivated(true);
         when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
-                () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        assertEquals(new ResourceNotFoundException("Usuario", "email", "ana@tico.com").getMessage(), ex.getMessage());
-        verifyNoInteractions(rateLimiterService, emailService);
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
     }
@@ -303,26 +310,27 @@ class ActivationServiceImplTest {
     // ── Límite de emails ─────────────────────────────────────────────────────
 
     @Test
-    void resendCode_whenRateLimitExceeded_throwsRateLimitAndCreatesNothing() {
+    void resendCode_whenEmailAllowanceExhausted_returnsSilentlyAndCreatesNothing() {
         when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
 
-        RateLimitException ex = assertThrows(RateLimitException.class, () -> activationService.resendCode("ana@tico.com"));
+        assertDoesNotThrow(() -> activationService.resendCode("ana@tico.com"));
 
-        assertTrue(ex.getMessage().contains("Espera"));
         verify(tokenRepository, never()).invalidatePendingTokens(any(), any());
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
 
     @Test
-    void resendCode_whenMixedCaseEmail_usesLowercaseKeyForLimit() {
-        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(false);
-        lenient().when(userRepository.findByEmailIgnoreCase(any())).thenReturn(Optional.of(user));
+    void resendCode_whenOwnAllowanceExceeded_throwsRateLimitBeforeLookup() {
+        when(rateLimiterService.tryConsume(argThat(k -> k != null && !k.equals("ghost@tico.com")
+                && k.endsWith("ghost@tico.com")))).thenReturn(false);
 
-        assertThrows(RateLimitException.class, () -> activationService.resendCode("Ana@Tico.com"));
+        assertThrows(RateLimitException.class, () -> activationService.resendCode("Ghost@Tico.com"));
 
-        verify(rateLimiterService).tryConsume("ana@tico.com");
+        verify(userRepository, never()).findByEmailIgnoreCase(any());
+        verify(rateLimiterService, never()).tryConsume("ghost@tico.com");
+        verify(emailService, never()).sendActivationEmail(any(), any(), any());
     }
 
     @Test
@@ -339,9 +347,79 @@ class ActivationServiceImplTest {
     }
 
     @Test
+    void generateCodeAndSaveToken_savesOnlyAHashOfTheReturnedCode() {
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+
+        String plain = activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION);
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        assertNotEquals(plain, captor.getValue().getCode());
+        assertEquals("hash_" + plain, captor.getValue().getCode());
+    }
+
+    @Test
+    void resendCode_emailsThePlainCodeAndSavesOnlyItsHash() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+
+        activationService.resendCode("ana@tico.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> saved = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(tokenRepository).save(saved.capture());
+        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), sent.capture());
+        assertEquals(6, sent.getValue().length());
+        assertEquals("hash_" + sent.getValue(), saved.getValue().getCode());
+    }
+
+    @Test
+    void activateAccount_whenTokenUsedOrExpired_doesNotCheckTheCode() {
+        validToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        stubToken();
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(
+                new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123")));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
     void generateCodeAndSaveToken_doesNotConsumeEmailLimit() {
         activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION);
 
         verify(rateLimiterService, never()).tryConsume(any());
+    }
+
+    @Test
+    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_resend_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(ActivationServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            user.setId(31L);
+            when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+            when(userRepository.findByEmailIgnoreCase("ana@tico.com")).thenReturn(Optional.of(user));
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@tico.com");
+            doThrow(failure).when(emailService).sendActivationEmail(anyString(), anyString(), anyString());
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> activationService.resendCode("ana@tico.com"));
+
+            assertSame(failure, thrown);
+            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@tico.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }

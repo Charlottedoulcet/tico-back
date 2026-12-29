@@ -56,8 +56,8 @@ public class AdminInitializer implements ApplicationRunner {
       return;
     }
 
-    String email = adminEmail.trim();
-    if (userRepository.findByEmail(email).isPresent()) {
+    String email = adminEmail.trim().toLowerCase(java.util.Locale.ROOT);
+    if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
       log.warn("[AdminInitializer] No se crea el admin inicial: el email configurado ya pertenece a un usuario no admin");
       return;
     }

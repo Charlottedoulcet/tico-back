@@ -23,15 +23,18 @@ import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.UserDetail;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
-    private static final String RESET_REQUEST_KEY_PREFIX = "reset-request|";
+    private static final String RESET_REQUEST_KEY_PREFIX = "reset-request ";
     private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;
@@ -49,7 +52,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BadCredentialsException("No autorizado: Debes estar logueado.");
         }
         String email = authentication.getPrincipal().toString();
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
     }
 
@@ -75,16 +78,16 @@ public class AuthServiceImpl implements AuthService {
             throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
         }
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario", "email", email));
-
-        if (!Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
-            throw new BadRequestException("Activa tu cuenta antes de resetear la contraseña");
+        // Same empty answer for unknown, inactive and deactivated accounts: nothing is sent.
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null || !Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
+            return;
         }
 
-        // Only an email that will really be sent consumes the allowance shared with activation resends.
+        // Only an email that will really be sent consumes the allowance shared with activation resends;
+        // when it is used up, the email is skipped silently.
         if (!rateLimiterService.tryConsume(email.toLowerCase())) {
-            throw new RateLimitException("Demasiados intentos. Espera 15 minutos antes de volver a intentarlo");
+            return;
         }
 
         tokenRepository.invalidatePendingTokens(user.getId(), TokenType.RESET);
@@ -92,12 +95,18 @@ public class AuthServiceImpl implements AuthService {
         String code = generateCode();
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(TokenType.RESET);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         tokenRepository.save(token);
 
-        emailService.sendResetEmail(user.getEmail(), user.getName(), code);
+        try {
+            emailService.sendResetEmail(user.getEmail(), user.getName(), code);
+        } catch (RuntimeException e) {
+            log.error("Failed to send password reset email to user {}: {}", user.getId(),
+                    EmailMaskingUtils.describeCause(e, user.getEmail()));
+            throw e;
+        }
     }
 
     @Override
@@ -118,7 +127,7 @@ public class AuthServiceImpl implements AuthService {
                     "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
         }
 
-        if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+        if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !passwordEncoder.matches(dto.code(), token.getCode())) {
             token.setFailedAttempts(token.getFailedAttempts() + 1);
             tokenRepository.save(token);
             throw new BadRequestException("Los datos de confirmación no son válidos");

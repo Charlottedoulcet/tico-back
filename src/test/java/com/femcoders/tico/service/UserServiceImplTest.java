@@ -193,9 +193,111 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+    }
+
+    private User adminTarget() {
+        User target = new User();
+        target.setId(1L);
+        target.setRoles(Set.of(UserRole.ADMIN));
+        return target;
+    }
+
+    private User callerAdmin() {
+        User caller = new User();
+        caller.setId(2L);
+        caller.setRoles(Set.of(UserRole.ADMIN));
+        return caller;
+    }
+
+    @Test
+    void should_throw_conflict_and_not_save_when_removing_admin_role_with_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        assertTrue(ex.getMessage().toLowerCase().contains("reasign"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void should_save_when_removing_admin_role_and_no_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of());
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_save_when_removing_admin_role_after_open_tickets_are_reassigned() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()))
+                .thenReturn(List.of());
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+        verify(userRepository, never()).save(any());
+
+        assertNotNull(userService.updateUser(1L, dto));
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_save_when_user_keeps_admin_role_even_with_open_tickets() {
+        User target = adminTarget();
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com",
+                Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
+    }
+
+    @Test
+    void should_not_block_role_change_when_target_was_not_admin_even_if_tickets_exist() {
+        User target = new User();
+        target.setId(1L);
+        target.setRoles(Set.of(UserRole.EMPLOYEE));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
+        lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(new Ticket()));
+        when(userRepository.save(target)).thenReturn(target);
+        when(userMapper.toResponseDTO(target)).thenReturn(mockResponse);
+
+        assertNotNull(userService.updateUser(1L, dto));
+
+        verify(userRepository).save(target);
     }
 
     @Test
@@ -274,6 +376,35 @@ class UserServiceImplTest {
     }
 
     @Test
+    void createUser_whenEmailAlreadyUsed_throwsConflictAndSavesNothing() {
+        when(userRepository.existsByEmailIgnoreCase("ana@tico.com")).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.createUser(createRequest));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(activationService, emailService);
+    }
+
+    @Test
+    void updateUser_whenEmailBelongsToAnotherUser_throwsConflictAndSavesNothing() {
+        User currentAdmin = new User();
+        currentAdmin.setId(2L);
+        currentAdmin.setRoles(Set.of(UserRole.ADMIN));
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "otro@tico.com", Set.of(UserRole.EMPLOYEE));
+
+        when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByEmailIgnoreCase("otro@tico.com")).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        assertEquals("Ya existe un usuario con ese email.", ex.getMessage());
+        verify(userMapper, never()).updateEntity(any(), any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void toggleUserActive_whenDeactivatingOwnAccount_throwsBadRequestException() {
         User currentUser = new User();
         currentUser.setId(1L);
@@ -300,7 +431,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
     }
@@ -385,7 +516,7 @@ class UserServiceImplTest {
         User targetAdmin = admin(1L, false);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
         assertFalse(targetAdmin.getDeactivated());
@@ -398,7 +529,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
 
@@ -415,7 +546,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
         when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
@@ -432,7 +563,7 @@ class UserServiceImplTest {
         openTicket.setId(1L);
         when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(3L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(3L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
         when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
@@ -505,7 +636,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(activeTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
@@ -538,7 +669,7 @@ class UserServiceImplTest {
 
         when(authService.getAuthenticatedUser()).thenReturn(currentUser);
         when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
-        when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(activeTicket));
         when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
@@ -585,6 +716,109 @@ class UserServiceImplTest {
 
         assertThrows(UsernameNotFoundException.class,
                 () -> userService.loadUserByUsername("noexiste@tico.com"));
+    }
+
+    @Test
+    void should_log_user_id_and_cause_without_full_address_when_activation_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(UserServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            user.setId(31L);
+            when(userMapper.toEntity(createRequest)).thenReturn(user);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed_temp_password");
+            when(userRepository.save(user)).thenReturn(user);
+            when(activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION)).thenReturn("ABC123");
+            when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+            doThrow(new IllegalStateException("SMTP caído para ana@tico.com")).when(emailService)
+                    .sendActivationEmail(anyString(), anyString(), anyString());
+
+            userService.createUser(createRequest);
+
+            List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@tico.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingActiveAdmin_locksAdminsBeforeCounting() {
+        User targetAdmin = admin(1L, true);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
+
+        assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
+
+        org.mockito.InOrder order = inOrder(userRepository);
+        order.verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        order.verify(userRepository).countActiveAdmins(UserRole.ADMIN);
+    }
+
+    @Test
+    void toggleUserActive_whenAdminAlreadyDeactivated_isNotBlockedByLastAdminRule() {
+        User targetAdmin = admin(1L, true);
+        targetAdmin.setDeactivated(true);
+        stubToggle(admin(2L, true), targetAdmin);
+
+        assertDoesNotThrow(() -> userService.toggleUserActive(1L, null));
+        verify(userRepository, never()).countActiveAdmins(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingLastActiveAdmin_locksAdminsBeforeCountingAndThrowsConflict() {
+        User targetAdmin = admin(1L, true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(1L);
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
+
+        org.mockito.InOrder order = inOrder(userRepository);
+        order.verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        order.verify(userRepository).countActiveAdmins(UserRole.ADMIN);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingAlreadyDeactivatedAdmin_succeedsWithoutCounting() {
+        User targetAdmin = admin(1L, true);
+        targetAdmin.setDeactivated(true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.save(targetAdmin)).thenReturn(targetAdmin);
+        when(userMapper.toResponseDTO(targetAdmin)).thenReturn(mockResponse);
+
+        assertDoesNotThrow(() -> userService.updateUser(1L, dto));
+        verify(userMapper).updateEntity(dto, targetAdmin);
+        verify(userRepository, never()).countActiveAdmins(any());
+    }
+
+    @Test
+    void updateUser_whenDemotingOneOfTwoActiveAdmins_appliesNewRoles() {
+        User targetAdmin = admin(1L, true);
+        UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(userRepository.save(targetAdmin)).thenReturn(targetAdmin);
+        when(userMapper.toResponseDTO(targetAdmin)).thenReturn(mockResponse);
+
+        userService.updateUser(1L, dto);
+
+        verify(userRepository).lockActiveAdmins(UserRole.ADMIN);
+        verify(userMapper).updateEntity(dto, targetAdmin);
+        verify(userRepository).save(targetAdmin);
     }
 
 }

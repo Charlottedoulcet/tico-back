@@ -58,7 +58,7 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
 
       String username = decodedJWT.getSubject();
 
-      Optional<User> found = userRepository.findByEmail(username);
+      Optional<User> found = userRepository.findByEmailIgnoreCase(username);
       Claim sv = decodedJWT.getClaim("sv");
       if (found.isEmpty() || sv.isMissing() || sv.isNull()) {
         SecurityContextHolder.clearContext();

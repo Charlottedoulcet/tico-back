@@ -164,7 +164,7 @@ class UserEmailChangeFlowIT {
     private void saveToken(User user, String code, TokenType type) {
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(type);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         tokenRepository.saveAndFlush(token);

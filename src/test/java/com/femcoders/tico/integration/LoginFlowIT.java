@@ -108,6 +108,29 @@ class LoginFlowIT {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void login_failures_giveTheSame401MessageWithoutTheEmail_forUnknownWrongPasswordAndDisabled() throws Exception {
+        saveActiveUser("known@test.com", "Password1!", UserRole.EMPLOYEE);
+        User off = saveActiveUser("disabled@test.com", "Password1!", UserRole.EMPLOYEE);
+        off.setDeactivated(true);
+        userRepository.save(off);
+
+        var unknown = login("ghost@test.com", "Password1!", "10.0.0.1").andExpect(status().isUnauthorized()).andReturn();
+        var wrong = login("known@test.com", "wrong-pass", "10.0.0.2").andExpect(status().isUnauthorized()).andReturn();
+        var disabled = login("disabled@test.com", "Password1!", "10.0.0.3").andExpect(status().isUnauthorized()).andReturn();
+
+        String unknownMessage = unknown.getResponse().getErrorMessage();
+        org.junit.jupiter.api.Assertions.assertNotNull(unknownMessage);
+        org.junit.jupiter.api.Assertions.assertEquals(unknownMessage, wrong.getResponse().getErrorMessage());
+        org.junit.jupiter.api.Assertions.assertEquals(unknownMessage, disabled.getResponse().getErrorMessage());
+        for (var result : java.util.List.of(unknown, wrong, disabled)) {
+            String all = result.getResponse().getContentAsString() + result.getResponse().getErrorMessage();
+            org.junit.jupiter.api.Assertions.assertFalse(all.contains("ghost@test.com"));
+            org.junit.jupiter.api.Assertions.assertFalse(all.contains("known@test.com"));
+            org.junit.jupiter.api.Assertions.assertFalse(all.contains("disabled@test.com"));
+        }
+    }
+
     private org.springframework.test.web.servlet.request.RequestPostProcessor fromIp(String ip) {
         return request -> {
             request.setRemoteAddr(ip);
@@ -345,7 +368,7 @@ class LoginFlowIT {
     private void saveResetToken(User user, String code) {
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(TokenType.RESET);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         tokenRepository.saveAndFlush(token);
