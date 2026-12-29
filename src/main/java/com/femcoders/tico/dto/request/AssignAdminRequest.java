@@ -4,5 +4,6 @@ import jakarta.validation.constraints.NotNull;
 
 public record AssignAdminRequest(
         @NotNull
-        Long adminId
+        Long adminId,
+        Long version
 ) {}

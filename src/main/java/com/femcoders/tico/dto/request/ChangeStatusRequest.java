@@ -5,5 +5,6 @@ import jakarta.validation.constraints.NotNull;
 
 public record ChangeStatusRequest(
         @NotNull
-        TicketStatus status
+        TicketStatus status,
+        Long version
 ) {}

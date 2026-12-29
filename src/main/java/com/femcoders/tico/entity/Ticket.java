@@ -24,6 +24,7 @@ import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -80,6 +81,12 @@ public class Ticket {
     @ManyToMany
     @JoinTable(name = "ticket_labels", joinColumns = @JoinColumn(name = "ticket_id"), inverseJoinColumns = @JoinColumn(name = "label_id"))
     private Set<Label> labels = new HashSet<>();
+
+    // Optimistic lock: a save of a stale copy fails instead of overwriting a colleague's change.
+    // Null until the first insert; the database default covers rows that already exist.
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
 
     @PostPersist
     public void generateEmailSubject() {

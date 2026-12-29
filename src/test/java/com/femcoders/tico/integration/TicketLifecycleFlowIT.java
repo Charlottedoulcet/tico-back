@@ -176,26 +176,28 @@ class TicketLifecycleFlowIT {
         Ticket ticket = createTicketDirectly();
         ticketRepository.flush();
         Long id = ticket.getId();
+        // The @PostPersist email subject makes Hibernate update the row once after the insert.
+        long initial = ticket.getVersion();
 
         mockMvc.perform(get("/api/tickets/{id}/detail", id)
                 .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(0));
+                .andExpect(jsonPath("$.version").value(initial));
 
         mockMvc.perform(patch("/api/tickets/{id}/priority", id)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(new ChangePriorityRequest(TicketPriority.HIGH, 0L))))
+                .content(objectMapper.writeValueAsString(new ChangePriorityRequest(TicketPriority.HIGH, initial))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.priority").value("HIGH"))
-                .andExpect(jsonPath("$.version").value(1));
+                .andExpect(jsonPath("$.version").value(initial + 1));
 
         mockMvc.perform(patch("/api/tickets/{id}/status", id)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new ChangeStatusRequest(TicketStatus.IN_PROGRESS, null))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(2));
+                .andExpect(jsonPath("$.version").value(initial + 2));
     }
 
     @Test
