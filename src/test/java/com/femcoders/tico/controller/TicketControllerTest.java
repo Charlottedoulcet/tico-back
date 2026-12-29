@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -258,7 +259,9 @@ class TicketControllerTest {
 
     @Test
     void whenTicketsAreReturned_thenJsonHasCreatedByIdAndLabelId() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(ticketController).build();
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(ticketController)
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
         TicketResponse withLabel = new TicketResponse(
                 1L, "Titulo test", "Descripcion test larga",
                 TicketStatus.OPEN, TicketPriority.MEDIUM,
@@ -266,7 +269,7 @@ class TicketControllerTest {
                 Set.of(new LabelSummary(9L, "Bug", "#FF0000", true)),
                 null, null, null, null, null, 0L);
         when(ticketService.getTicketById(1L)).thenReturn(withLabel);
-        when(ticketService.getAllTickets(any())).thenReturn(new PageImpl<>(List.of(withLabel)));
+        when(ticketService.getAllTickets(any())).thenReturn(new PageImpl<>(List.of(withLabel), PageRequest.of(0, 20), 1));
         when(ticketService.createTicket(any())).thenReturn(withLabel);
 
         mockMvc.perform(get("/api/tickets/1/detail"))
