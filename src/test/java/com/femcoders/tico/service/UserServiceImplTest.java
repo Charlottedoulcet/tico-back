@@ -84,6 +84,17 @@ class UserServiceImplTest {
         createRequest = new AdminCreateUserRequest("Ana García", "ana@tico.com", Set.of(com.femcoders.tico.enums.UserRole.EMPLOYEE));
     }
 
+    private static void assertCopiedFrom(UserResponse expected, CreateUserResponse actual) {
+        assertEquals(expected.id(), actual.id());
+        assertEquals(expected.name(), actual.name());
+        assertEquals(expected.email(), actual.email());
+        assertEquals(expected.roles(), actual.roles());
+        assertEquals(expected.isActive(), actual.isActive());
+        assertEquals(expected.openTickets(), actual.openTickets());
+        assertEquals(expected.createdAt(), actual.createdAt());
+        assertEquals(expected.deactivated(), actual.deactivated());
+    }
+
     @Test
     void createUser_whenAllIsOk_generatesTokenAndSendsEmail() {
         when(userMapper.toEntity(createRequest)).thenReturn(user);
@@ -97,7 +108,7 @@ class UserServiceImplTest {
         assertNotNull(result);
         assertTrue(result.activationEmailSent());
         assertNull(result.message());
-        assertEquals("ana@tico.com", result.email());
+        assertCopiedFrom(mockResponse, result);
 
         verify(activationService).generateCodeAndSaveToken(user, TokenType.ACTIVATION);
         verify(emailService).sendActivationEmail("ana@tico.com", "Ana García", "ABC123");
@@ -136,8 +147,7 @@ class UserServiceImplTest {
 
         assertFalse(result.activationEmailSent());
         assertEquals("Usuario creado, pero no se ha podido enviar el email de activación.", result.message());
-        assertEquals(1L, result.id());
-        assertEquals("ana@tico.com", result.email());
+        assertCopiedFrom(mockResponse, result);
         verify(userRepository, times(1)).save(user);
         verify(activationService).generateCodeAndSaveToken(user, TokenType.ACTIVATION);
     }

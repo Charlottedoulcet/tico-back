@@ -76,7 +76,7 @@ class UserControllerTest {
                 "Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
 
         when(userService.createUser(any())).thenReturn(new CreateUserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false, true, null));
+                Set.of("EMPLOYEE"), false, 3L, LocalDateTime.of(2024, 1, 2, 3, 4, 5), false, true, null));
 
         mockMvc.perform(post("/api/users")
                         .with(csrf())
@@ -84,7 +84,13 @@ class UserControllerTest {
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.name").value("Ana García"))
                 .andExpect(jsonPath("$.email").value("ana@tico.com"))
+                .andExpect(jsonPath("$.roles[0]").value("EMPLOYEE"))
+                .andExpect(jsonPath("$.isActive").value(false))
+                .andExpect(jsonPath("$.openTickets").value(3))
+                .andExpect(jsonPath("$.createdAt").value("2024-01-02T03:04:05"))
+                .andExpect(jsonPath("$.deactivated").value(false))
                 .andExpect(jsonPath("$.activationEmailSent").value(true))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.nullValue()));
     }
