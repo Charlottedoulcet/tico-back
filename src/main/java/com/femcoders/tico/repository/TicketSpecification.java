@@ -145,7 +145,12 @@ public final class TicketSpecification {
         for (int i = 0; i < parts.length - 1; i++) {
             from = from.join(parts[i]);
         }
-        Expression<Comparable> value = from.get(parts[parts.length - 1]);
+        Path<Comparable> column = from.get(parts[parts.length - 1]);
+        Expression<Comparable> value = column;
+        // PostgreSQL has no MIN or MAX of a boolean, so it is ranked as a number.
+        if (Boolean.class.equals(column.getJavaType())) {
+            value = (Expression) cb.selectCase().when(cb.equal(column, true), 1).otherwise(0);
+        }
         return sub.select(ascending ? cb.least(value) : cb.greatest(value));
     }
 
