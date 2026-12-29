@@ -104,7 +104,7 @@ public class AuthServiceImpl implements AuthService {
             emailService.sendResetEmail(user.getEmail(), user.getName(), code);
         } catch (RuntimeException e) {
             log.error("Failed to send password reset email to user {}: {}", user.getId(),
-                    EmailMaskingUtils.describeCause(e));
+                    EmailMaskingUtils.describeCause(e, user.getEmail()));
             throw e;
         }
     }

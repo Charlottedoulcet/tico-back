@@ -2,6 +2,7 @@ package com.femcoders.tico.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
@@ -42,7 +43,7 @@ public class EmailService {
                     event.ticket().getEmailSubject());
         } catch (Exception ex) {
             log.error("Error enviando email de creación de ticket {}: {}", event.ticket().getId(),
-                    EmailMaskingUtils.describeCause(ex));
+                    EmailMaskingUtils.describeCause(ex, event.ticket().getCreatedBy().getEmail()));
         }
     }
 
@@ -66,7 +67,7 @@ public class EmailService {
             }
         } catch (Exception ex) {
             log.error("Error enviando email tipo {} del ticket {}: {}", event.type(), event.ticketId(),
-                    EmailMaskingUtils.describeCause(ex));
+                    EmailMaskingUtils.describeCause(ex, event.toEmail()));
         }
     }
 
@@ -180,8 +181,11 @@ public class EmailService {
             helper.setText(tmpl.wrap(bodyHtml), true);
             helper.addInline("logo", new ClassPathResource("images/logoTico.png"));
             mailSender.send(message);
-        } catch (MessagingException e) {
-            throw new RuntimeException("Error al enviar email (destinatario enmascarado en logs)", e);
+        } catch (MessagingException | MailException e) {
+            // The original exception is not kept as cause: its message can carry the recipient, and
+            // whoever logs the stack trace later would write it out.
+            throw new RuntimeException("Error al enviar email (destinatario enmascarado en logs): "
+                    + EmailMaskingUtils.describeCause(e, toEmail));
         }
     }
 }

@@ -99,7 +99,7 @@ public class ActivationServiceImpl implements ActivationService {
       emailService.sendActivationEmail(user.getEmail(), user.getName(), code);
     } catch (RuntimeException e) {
       log.error("Failed to resend activation email to user {}: {}", user.getId(),
-          EmailMaskingUtils.describeCause(e));
+          EmailMaskingUtils.describeCause(e, user.getEmail()));
       throw e;
     }
   }

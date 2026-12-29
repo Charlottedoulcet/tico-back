@@ -41,4 +41,23 @@ class EmailMaskingUtilsTest {
     void should_return_stars_when_email_has_no_at_sign() {
         assertEquals("***", EmailMaskingUtils.maskEmail("not-an-email"));
     }
+
+    @Test
+    void should_mask_quoted_local_part_when_describing_a_cause() {
+        Exception failure = new RuntimeException("rejected \"user name\"@test.com: mailbox full");
+
+        assertEquals("RuntimeException: rejected \"***@test.com: mailbox full",
+                EmailMaskingUtils.describeCause(failure));
+    }
+
+    @Test
+    void should_mask_known_recipient_in_nested_causes_when_it_is_quoted() {
+        Exception failure = new RuntimeException("send failed",
+                new IllegalStateException("550 5.1.1 <\"user name\"@test.com> unknown"));
+
+        String described = EmailMaskingUtils.describeCause(failure, "\"user name\"@test.com");
+
+        assertEquals("RuntimeException: send failed <- IllegalStateException: 550 5.1.1 <\"***@test.com> unknown",
+                described);
+    }
 }

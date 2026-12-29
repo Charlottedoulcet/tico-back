@@ -418,6 +418,23 @@ class EmailServiceTest {
         }
 
         @Test
+        void should_not_log_quoted_address_found_in_nested_exception_when_ticket_event_email_fails()
+                throws MessagingException {
+            MimeMessage mockMsg = mock(MimeMessage.class);
+            when(mailSender.createMimeMessage()).thenReturn(mockMsg);
+            doThrow(new MessagingException("send failed",
+                    new MessagingException("550 rejected \"user name\"@test.com: unknown"))).when(mockMsg)
+                    .setContent(any(Multipart.class));
+
+            emailService.onTicketEmail(
+                    new TicketEmailEvent("CLOSED", "\"user name\"@test.com", "Ana", "[TICO-5] Problema VPN", null,
+                            7L));
+
+            assertThat(allLogs()).anyMatch(l -> l.contains("550 rejected"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user name"));
+        }
+
+        @Test
         void should_not_log_address_found_in_exception_message_when_ticket_created_email_fails() {
             User creator = new User();
             creator.setEmail("user@test.com");
