@@ -15,6 +15,7 @@ import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.TicketMapper;
 import com.femcoders.tico.repository.LabelRepository;
@@ -171,6 +172,7 @@ public class TicketServiceImpl implements TicketService {
         @Transactional
         public TicketResponse changePriority(Long ticketId, TicketPriority priority) {
                 Ticket ticket = loadTicketForAssignedAdmin(ticketId);
+                requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
                 ticket.setPriority(priority);
@@ -204,6 +206,7 @@ public class TicketServiceImpl implements TicketService {
         @Transactional
         public TicketResponse changeStatus(Long ticketId, TicketStatus status) {
                 Ticket ticket = loadTicketForAssignedAdmin(ticketId);
+                requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
@@ -259,9 +262,7 @@ public class TicketServiceImpl implements TicketService {
         @Transactional
         public TicketResponse closeTicket(Long ticketId, String closingMessage) {
                 Ticket ticket = loadTicketForAssignedAdmin(ticketId);
-                if (ticket.getStatus() == TicketStatus.CLOSED) {
-                        return ticketMapper.toResponseDTO(ticket);
-                }
+                requireNotClosed(ticket);
                 User currentUser = authService.getAuthenticatedUser();
 
                 ticket.close();
@@ -355,6 +356,13 @@ public class TicketServiceImpl implements TicketService {
                 }
 
                 return ticketMapper.toResponseDTO(saved);
+        }
+
+        private void requireNotClosed(Ticket ticket) {
+                if (ticket.getStatus() == TicketStatus.CLOSED) {
+                        throw new ConflictException(
+                                        "El ticket está cerrado; reábrelo antes de modificarlo");
+                }
         }
 
         private Ticket loadTicketForAssignedAdmin(Long ticketId) {
