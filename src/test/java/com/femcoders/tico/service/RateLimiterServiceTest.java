@@ -373,6 +373,24 @@ class RateLimiterServiceTest {
     }
 
     @Test
+    void tryConsume_ShouldCountEmailsContainingAPipeAsDifferentEmails() {
+        RateLimiterService service = new RateLimiterService(new MutableClock());
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("9.9.9.9");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            for (int i = 0; i < 20; i++) {
+                assertTrue(service.tryConsume("reset-request|a" + i + "|x@test.com"));
+            }
+
+            assertFalse(service.tryConsume("reset-request|b|x@test.com"));
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
     void removeExpired_ShouldDropOnlyExpiredCounters() {
         MutableClock clock = new MutableClock();
         RateLimiterService service = new RateLimiterService(clock);

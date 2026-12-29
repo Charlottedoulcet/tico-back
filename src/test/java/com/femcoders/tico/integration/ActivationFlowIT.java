@@ -384,7 +384,8 @@ class ActivationFlowIT {
             throws Exception {
         // Resend: an account that got reset emails (shared counter exists) and then became inactive.
         User wasActive = saveUser("was-active@test.com", true);
-        requestResetEmptyOk("Was-Active@Test.com");
+        requestResetEmptyOk("was-active@test.com");
+        verify(emailService).sendResetEmail(anyString(), anyString(), anyString());
         wasActive.setIsActive(false);
         userRepository.save(wasActive);
         assertEquals(
@@ -393,7 +394,8 @@ class ActivationFlowIT {
 
         // Reset request: an account that got activation emails and then became active.
         User wasInactive = saveUser("was-inactive@test.com", false);
-        resendEmptyOk("Was-Inactive@Test.com");
+        resendEmptyOk("was-inactive@test.com");
+        verify(emailService).sendActivationEmail(org.mockito.ArgumentMatchers.eq("was-inactive@test.com"), anyString(), anyString());
         wasInactive.setIsActive(true);
         userRepository.save(wasInactive);
         assertEquals(
