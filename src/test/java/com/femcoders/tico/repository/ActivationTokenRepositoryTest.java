@@ -116,18 +116,46 @@ class ActivationTokenRepositoryTest {
 
 
     @Test
-    void findAllExpiredOrUsed_returnsOnlyExpiredAndUsedTokens() {
-        ActivationToken usedToken    = buildToken(user, "USED11", TokenType.ACTIVATION, true,  LocalDateTime.now().plusMinutes(20)); // ya usado
-        ActivationToken expiredToken = buildToken(user, "EXPIR1", TokenType.ACTIVATION, false, LocalDateTime.now().minusMinutes(1)); // expirado
-        ActivationToken validToken   = buildToken(user, "VALID1", TokenType.RESET,      false, LocalDateTime.now().plusMinutes(20)); // todavía válido
+    void deleteUsedOrExpired_deletesUsedAndExpiredRowsAndKeepsPendingOnes() {
+        ActivationToken usedToken    = buildToken(user, "USED11", TokenType.ACTIVATION, true,  LocalDateTime.now().plusMinutes(20));
+        ActivationToken expiredToken = buildToken(user, "EXPIR1", TokenType.ACTIVATION, false, LocalDateTime.now().minusMinutes(1));
+        ActivationToken validToken   = buildToken(user, "VALID1", TokenType.RESET,      false, LocalDateTime.now().plusMinutes(20));
         em.persist(usedToken);
         em.persist(expiredToken);
         em.persist(validToken);
         em.flush();
 
-        List<ActivationToken> result = tokenRepository.findAllByUsedTrueOrExpiresAtBefore(LocalDateTime.now());
+        int deleted = tokenRepository.deleteUsedOrExpired(LocalDateTime.now());
+        em.clear();
 
-        assertEquals(2, result.size());
+        assertEquals(2, deleted);
+        assertNull(em.find(ActivationToken.class, usedToken.getId()));
+        assertNull(em.find(ActivationToken.class, expiredToken.getId()));
+        assertNotNull(em.find(ActivationToken.class, validToken.getId()));
+    }
+
+    @Test
+    void migrationV5_deletesOldPlainCodesAndAllowsAHashInTheColumn() throws Exception {
+        flyway("4").migrate();
+        try (java.sql.Connection c = java.sql.DriverManager.getConnection(MIGRATION_DB, "sa", "");
+                java.sql.Statement st = c.createStatement()) {
+            st.execute("insert into users (is_active, created_at, email, name, password_hash) "
+                    + "values (false, now(), 'old@tico.com', 'Old', 'hash')");
+            st.execute("insert into activation_tokens (used, code, created_at, expires_at, user_id, type) "
+                    + "values (false, 'OLD123', now(), now(), 1, 'ACTIVATION')");
+
+            flyway("5").migrate();
+
+            try (java.sql.ResultSet rs = st.executeQuery("select count(*) from activation_tokens")) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt(1));
+            }
+            String hash = "$2a$10$" + "a".repeat(53);
+            st.execute("insert into activation_tokens (used, code, created_at, expires_at, user_id, type, failed_attempts) "
+                    + "values (false, '" + hash + "', now(), now(), 1, 'ACTIVATION', 0)");
+        } finally {
+            flyway("5").clean();
+        }
     }
 
     @Test

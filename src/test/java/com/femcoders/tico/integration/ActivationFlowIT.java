@@ -46,6 +46,7 @@ class ActivationFlowIT {
     @Autowired private ActivationTokenRepository tokenRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @MockitoBean private EmailService emailService;
 
@@ -55,6 +56,12 @@ class ActivationFlowIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\"}"))
                 .andExpect(status().is(expectedStatus));
+    }
+
+    private String lastActivationCodeSentTo(String email) {
+        org.mockito.ArgumentCaptor<String> captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailService, org.mockito.Mockito.atLeastOnce()).sendActivationEmail(org.mockito.ArgumentMatchers.eq(email), anyString(), captor.capture());
+        return captor.getValue();
     }
 
     private void requestReset(String email, int expectedStatus) throws Exception {
@@ -113,8 +120,45 @@ class ActivationFlowIT {
         ActivationToken newToken = tokenRepository
                 .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("maria@test.com", TokenType.ACTIVATION)
                 .orElseThrow();
-        assertNotEquals("OLD123", newToken.getCode());
-        assertEquals(6, newToken.getCode().length());
+        String plain = lastActivationCodeSentTo("maria@test.com");
+        assertEquals(6, plain.length());
+        assertNotEquals(plain, newToken.getCode());
+        assertTrue(passwordEncoder.matches(plain, newToken.getCode()));
+        assertFalse(passwordEncoder.matches("OLD123", newToken.getCode()));
+    }
+
+    @Test
+    void activationFlow_codeInDatabaseIsNeverThePlainCodeFromTheEmail() throws Exception {
+        saveUser("flow@test.com", false);
+        resend("flow@test.com", 200);
+        String plain = lastActivationCodeSentTo("flow@test.com");
+
+        java.util.List<String> stored = jdbcTemplate.queryForList(
+                "select code from activation_tokens where type = 'ACTIVATION'", String.class);
+        assertFalse(stored.isEmpty());
+        assertFalse(stored.contains(plain));
+
+        activate("flow@test.com", plain, 200);
+        assertTrue(userRepository.findByEmail("flow@test.com").orElseThrow().getIsActive());
+    }
+
+    @Test
+    void requestReset_codeInDatabaseIsNeverThePlainCodeFromTheEmail() throws Exception {
+        saveUser("rflow@test.com", true);
+        requestReset("rflow@test.com", 200);
+        org.mockito.ArgumentCaptor<String> captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendResetEmail(org.mockito.ArgumentMatchers.eq("rflow@test.com"), anyString(), captor.capture());
+
+        java.util.List<String> stored = jdbcTemplate.queryForList(
+                "select code from activation_tokens where type = 'RESET'", String.class);
+        assertFalse(stored.contains(captor.getValue()));
+
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("rflow@test.com", captor.getValue(), "brandNew99", "brandNew99");
+        mockMvc.perform(post("/api/auth/password/confirm")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -205,7 +249,7 @@ class ActivationFlowIT {
                 .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("lock3@test.com", TokenType.ACTIVATION)
                 .orElseThrow();
         assertEquals(0, fresh.getFailedAttempts());
-        activate("lock3@test.com", fresh.getCode(), 200);
+        activate("lock3@test.com", lastActivationCodeSentTo("lock3@test.com"), 200);
         assertTrue(userRepository.findByEmail("lock3@test.com").orElseThrow().getIsActive());
     }
 
@@ -248,7 +292,7 @@ class ActivationFlowIT {
         ActivationToken fresh = tokenRepository
                 .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("mixed@test.com", TokenType.ACTIVATION)
                 .orElseThrow();
-        activate("mixed@test.com", fresh.getCode(), 200);
+        activate("mixed@test.com", lastActivationCodeSentTo("mixed@test.com"), 200);
         assertTrue(userRepository.findById(user.getId()).orElseThrow().getIsActive());
 
         requestReset("mixed@test.com", 200);
@@ -400,9 +444,7 @@ class ActivationFlowIT {
         userRepository.save(user);
 
         resend("back@test.com", 200);
-        activate("back@test.com", tokenRepository
-                .findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("back@test.com", TokenType.ACTIVATION)
-                .orElseThrow().getCode(), 200);
+        activate("back@test.com", lastActivationCodeSentTo("back@test.com"), 200);
 
         assertTrue(userRepository.findByEmail("back@test.com").orElseThrow().getIsActive());
     }
@@ -448,7 +490,7 @@ class ActivationFlowIT {
                                       boolean used, LocalDateTime expiresAt) {
         ActivationToken token = new ActivationToken();
         token.setUser(owner);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(type);
         token.setUsed(used);
         token.setExpiresAt(expiresAt);

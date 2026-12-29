@@ -65,7 +65,8 @@ class ActivationServiceImplTest {
 
         validToken = new ActivationToken();
         validToken.setUser(user); 
-        validToken.setCode("ABC123");
+        validToken.setCode("hash_ABC123");
+        lenient().when(passwordEncoder.matches("ABC123", "hash_ABC123")).thenReturn(true);
         validToken.setType(TokenType.ACTIVATION);
         validToken.setExpiresAt(LocalDateTime.now().plusMinutes(20)); 
         validToken.setUsed(false); 
@@ -336,6 +337,46 @@ class ActivationServiceImplTest {
         verify(tokenRepository).save(captor.capture());
         assertEquals(0, captor.getValue().getFailedAttempts());
         verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), anyString());
+    }
+
+    @Test
+    void generateCodeAndSaveToken_savesOnlyAHashOfTheReturnedCode() {
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+
+        String plain = activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION);
+
+        org.mockito.ArgumentCaptor<ActivationToken> captor = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        verify(tokenRepository).save(captor.capture());
+        assertNotEquals(plain, captor.getValue().getCode());
+        assertEquals("hash_" + plain, captor.getValue().getCode());
+    }
+
+    @Test
+    void resendCode_emailsThePlainCodeAndSavesOnlyItsHash() {
+        when(rateLimiterService.tryConsume("ana@tico.com")).thenReturn(true);
+        when(userRepository.findByEmail("ana@tico.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
+
+        activationService.resendCode("ana@tico.com");
+
+        org.mockito.ArgumentCaptor<ActivationToken> saved = org.mockito.ArgumentCaptor.forClass(ActivationToken.class);
+        org.mockito.ArgumentCaptor<String> sent = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(tokenRepository).save(saved.capture());
+        verify(emailService).sendActivationEmail(eq("ana@tico.com"), eq("Ana García"), sent.capture());
+        assertEquals(6, sent.getValue().length());
+        assertEquals("hash_" + sent.getValue(), saved.getValue().getCode());
+    }
+
+    @Test
+    void activateAccount_whenTokenUsedOrExpired_doesNotCheckTheCode() {
+        validToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        stubToken();
+
+        assertThrows(BadRequestException.class, () -> activationService.activateAccount(
+                new ActivationRequest("ana@tico.com", "ABC123", "password123", "password123")));
+
+        assertEquals(1, validToken.getFailedAttempts());
+        verify(passwordEncoder, never()).matches(any(), any());
     }
 
     @Test
