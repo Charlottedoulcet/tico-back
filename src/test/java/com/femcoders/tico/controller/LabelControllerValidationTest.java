@@ -149,7 +149,7 @@ class LabelControllerValidationTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void should_return_same_400_body_on_update_as_on_create() throws Exception {
-        String json = body("", "red");
+        String json = body("a", "red");
         String created = mockMvc.perform(post("/api/labels").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest())
