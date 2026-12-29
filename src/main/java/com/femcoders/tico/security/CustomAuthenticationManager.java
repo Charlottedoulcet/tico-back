@@ -40,8 +40,10 @@ public class CustomAuthenticationManager implements AuthenticationManager {
       throw new BadCredentialsException(INVALID_CREDENTIALS);
     }
 
-    boolean passwordMatches = passwordEncoder.matches(password, userDetail.getPassword());
-    if (!passwordMatches || !userDetail.isEnabled()) {
+    // A disabled account is checked against the dummy hash too, so it costs the same as an unknown email.
+    boolean enabled = userDetail.isEnabled();
+    boolean passwordMatches = passwordEncoder.matches(password, enabled ? userDetail.getPassword() : dummyHash);
+    if (!enabled || !passwordMatches) {
       throw new BadCredentialsException(INVALID_CREDENTIALS);
     }
 

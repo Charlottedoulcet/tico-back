@@ -18,6 +18,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.femcoders.tico.entity.User;
@@ -34,19 +35,18 @@ class CustomAuthenticationManagerTest {
     }
 
     @Test
-    void should_check_password_against_dummy_hash_when_email_is_unknown() {
-        org.mockito.Mockito.lenient().when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$dummyHashDummyHashDummyHashDummyHashDummyHashDummyHashDu");
+    void should_check_password_against_valid_dummy_hash_when_email_is_unknown() {
+        PasswordEncoder realEncoder = org.mockito.Mockito.spy(new BCryptPasswordEncoder(4));
         when(userService.loadUserByUsername("ghost@test.com"))
                 .thenThrow(new UsernameNotFoundException("Usuario no encontrado: ghost@test.com"));
-        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
-        CustomAuthenticationManager manager = new CustomAuthenticationManager(userService, passwordEncoder);
+        CustomAuthenticationManager manager = new CustomAuthenticationManager(userService, realEncoder);
 
         AuthenticationException ex = assertThrows(AuthenticationException.class,
                 () -> manager.authenticate(attempt("ghost@test.com", "Password1!")));
 
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
-        verify(passwordEncoder, times(1)).matches(eq("Password1!"), hash.capture());
-        org.junit.jupiter.api.Assertions.assertFalse(hash.getValue() == null || hash.getValue().isBlank());
+        verify(realEncoder, times(1)).matches(eq("Password1!"), hash.capture());
+        org.junit.jupiter.api.Assertions.assertTrue(hash.getValue().matches("^\\$2[aby]\\$\\d\\d\\$.{53}$"));
         org.junit.jupiter.api.Assertions.assertFalse(String.valueOf(ex.getMessage()).contains("ghost@test.com"));
     }
 
@@ -72,7 +72,7 @@ class CustomAuthenticationManagerTest {
         AuthenticationException wrong = assertThrows(AuthenticationException.class,
                 () -> manager.authenticate(attempt("on@test.com", "bad")));
 
-        verify(passwordEncoder, times(1)).matches(eq("Password1!"), any());
+        verify(passwordEncoder, times(1)).matches(eq("Password1!"), eq("dummyHash"));
         assertEquals(wrong.getMessage(), off.getMessage());
         org.junit.jupiter.api.Assertions.assertTrue(wrong instanceof BadCredentialsException);
     }

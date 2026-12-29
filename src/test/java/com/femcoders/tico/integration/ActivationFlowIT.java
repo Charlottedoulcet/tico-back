@@ -320,6 +320,41 @@ class ActivationFlowIT {
         verify(emailService).sendActivationEmail(anyString(), anyString(), anyString());
     }
 
+    private int freshEmailsAllowedFromOneAddress(String address, String prefix, boolean existing, String path)
+            throws Exception {
+        int allowed = 0;
+        for (int i = 0; i < 40; i++) {
+            String email = prefix + i + "@test.com";
+            if (existing) {
+                saveUser(email, path.contains("password"));
+            }
+            int status = mockMvc.perform(post(path)
+                            .with(csrf())
+                            .with(request -> {
+                                request.setRemoteAddr(address);
+                                return request;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"" + email + "\"}"))
+                    .andReturn().getResponse().getStatus();
+            if (status == 429) {
+                break;
+            }
+            allowed++;
+        }
+        return allowed;
+    }
+
+    @Test
+    void resendAndReset_fromOneAddress_consumeTheSameAddressAllowanceForEligibleAndUnknownEmails() throws Exception {
+        assertEquals(
+                freshEmailsAllowedFromOneAddress("172.16.0.1", "res-real", true, "/api/activation/resend"),
+                freshEmailsAllowedFromOneAddress("172.16.0.2", "res-ghost", false, "/api/activation/resend"));
+        assertEquals(
+                freshEmailsAllowedFromOneAddress("172.16.0.3", "rst-real", true, "/api/auth/password/request"),
+                freshEmailsAllowedFromOneAddress("172.16.0.4", "rst-ghost", false, "/api/auth/password/request"));
+    }
+
     @Test
     void resendCode_whenSharedEmailAllowanceIsUsedUp_returns200AndSendsNothing() throws Exception {
         User user = saveUser("busy@test.com", true);

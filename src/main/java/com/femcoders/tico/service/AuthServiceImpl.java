@@ -32,6 +32,7 @@ public class AuthServiceImpl implements AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final String RESET_REQUEST_KEY_PREFIX = "reset-request|";
+    private static final String RESET_DECOY_KEY_PREFIX = "reset-decoy|";
     private static final String CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private final UserRepository userRepository;
@@ -78,6 +79,8 @@ public class AuthServiceImpl implements AuthService {
         // Same empty answer for unknown, inactive and deactivated accounts: nothing is sent.
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive()) || Boolean.TRUE.equals(user.getDeactivated())) {
+            // Touch a decoy counter, so the per-address counter slots used do not depend on the account.
+            rateLimiterService.tryConsume(RESET_DECOY_KEY_PREFIX + email.toLowerCase());
             return;
         }
 
