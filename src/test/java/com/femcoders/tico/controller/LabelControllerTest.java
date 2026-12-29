@@ -3,6 +3,11 @@ package com.femcoders.tico.controller;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,7 +18,14 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.femcoders.tico.dto.request.LabelRequest;
 import com.femcoders.tico.dto.response.LabelResponse;
@@ -80,5 +92,43 @@ public class LabelControllerTest {
 
         assertEquals(200, response.getStatusCode().value());
         assertEquals("Software", response.getBody().name());
+    }
+
+    private MockMvc standaloneMockMvc() {
+        return MockMvcBuilders.standaloneSetup(labelController)
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+    }
+
+    @Test
+    void searchLabels_ShouldReturn200WithEmptyContent_WhenNoLabelMatches() throws Exception {
+        when(labelService.filterLabelsByName(eq("xyz"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+        standaloneMockMvc().perform(get("/api/labels/filter").param("name", "xyz"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isArray())
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
+
+    @Test
+    void searchLabels_ShouldReturn200WithLabelsAndCounts_WhenNameMatches() throws Exception {
+        LabelResponse withCounts = new LabelResponse(1L, "Software", "#ff0000", null, true, 2L, 3L);
+        when(labelService.filterLabelsByName(eq("soft"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(withCounts), PageRequest.of(0, 20), 1));
+
+        standaloneMockMvc().perform(get("/api/labels/filter").param("name", "soft"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Software"))
+                .andExpect(jsonPath("$.content[0].color").value("#ff0000"))
+                .andExpect(jsonPath("$.content[0].activeTickets").value(2))
+                .andExpect(jsonPath("$.content[0].closedTickets").value(3));
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(labelService).filterLabelsByName(eq("soft"), pageable.capture());
+        assertEquals(20, pageable.getValue().getPageSize());
+        assertEquals("name", pageable.getValue().getSort().iterator().next().getProperty());
     }
 }
