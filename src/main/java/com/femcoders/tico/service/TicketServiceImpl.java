@@ -185,7 +185,8 @@ public class TicketServiceImpl implements TicketService {
                                         ticket.getCreatedBy().getEmail(),
                                         ticket.getCreatedBy().getName(),
                                         ticket.getEmailSubject(),
-                                        TicketStatusHelper.priorityToSpanish(priority)));
+                                        TicketStatusHelper.priorityToSpanish(priority),
+                                        ticket.getId()));
                 }
                 if (creatorDiffFromCurrent) {
                         notificationService.create(
@@ -219,7 +220,8 @@ public class TicketServiceImpl implements TicketService {
                                                 ticket.getCreatedBy().getEmail(),
                                                 ticket.getCreatedBy().getName(),
                                                 ticket.getEmailSubject(),
-                                                null));
+                                                null,
+                                        ticket.getId()));
                         }
                         if (creatorDiffFromCurrent) {
                                 notificationService.create(
@@ -241,7 +243,8 @@ public class TicketServiceImpl implements TicketService {
                                         ticket.getCreatedBy().getEmail(),
                                         ticket.getCreatedBy().getName(),
                                         ticket.getEmailSubject(),
-                                        TicketStatusHelper.statusToSpanish(status)));
+                                        TicketStatusHelper.statusToSpanish(status),
+                                        ticket.getId()));
                 }
                 if (creatorDiffFromCurrent) {
                         notificationService.create(
@@ -279,7 +282,8 @@ public class TicketServiceImpl implements TicketService {
                                         ticket.getCreatedBy().getEmail(),
                                         ticket.getCreatedBy().getName(),
                                         ticket.getEmailSubject(),
-                                        null));
+                                        null,
+                                        ticket.getId()));
                 }
                 if (creatorDiffFromCurrent) {
                         notificationService.create(
@@ -327,7 +331,8 @@ public class TicketServiceImpl implements TicketService {
                                                 ticket.getCreatedBy().getEmail(),
                                                 ticket.getCreatedBy().getName(),
                                                 ticket.getEmailSubject(),
-                                                null));
+                                                null,
+                                        ticket.getId()));
                         }
                         notificationService.create(
                                         ticket.getId(),
@@ -343,7 +348,8 @@ public class TicketServiceImpl implements TicketService {
                                                 ticket.getCreatedBy().getEmail(),
                                                 ticket.getCreatedBy().getName(),
                                                 ticket.getEmailSubject(),
-                                                null));
+                                                null,
+                                        ticket.getId()));
                         }
                         if (ticket.getAssignedTo() != null) {
                                 notificationService.create(

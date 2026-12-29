@@ -33,6 +33,7 @@ import com.femcoders.tico.mapper.UserMapper;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.UserDetail;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
 
 import org.springframework.transaction.annotation.Transactional;
@@ -65,8 +66,8 @@ public class UserServiceImpl implements UserService {
         try {
             emailService.sendActivationEmail(savedUser.getEmail(), savedUser.getName(), code);
         } catch (Exception e) {
-            log.warn("No se pudo enviar el email de activación a {}: {}", maskEmail(savedUser.getEmail()),
-                    e.getMessage());
+            log.warn("No se pudo enviar el email de activación al usuario {} ({}): {}: {}", savedUser.getId(),
+                    EmailMaskingUtils.maskEmail(savedUser.getEmail()), e.getClass().getSimpleName(), e.getMessage());
         }
 
         return userMapper.toResponseDTO(savedUser);
@@ -98,13 +99,6 @@ public class UserServiceImpl implements UserService {
                             base.id(), base.name(), base.email(),
                             base.roles(), base.isActive(), open, base.createdAt(), base.deactivated());
                 });
-    }
-
-    private static String maskEmail(String email) {
-        if (email == null || !email.contains("@"))
-            return "***";
-        int at = email.indexOf('@');
-        return email.charAt(0) + "***" + email.substring(at);
     }
 
     @Override

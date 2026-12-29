@@ -25,7 +25,9 @@ import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.UserDetail;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -97,7 +99,13 @@ public class AuthServiceImpl implements AuthService {
         token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         tokenRepository.save(token);
 
-        emailService.sendResetEmail(user.getEmail(), user.getName(), code);
+        try {
+            emailService.sendResetEmail(user.getEmail(), user.getName(), code);
+        } catch (RuntimeException e) {
+            log.error("Failed to send password reset email to user {}: {}: {}", user.getId(),
+                    e.getClass().getSimpleName(), e.getMessage());
+            throw e;
+        }
     }
 
     @Override

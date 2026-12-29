@@ -40,7 +40,8 @@ public class EmailService {
                     event.ticket().getCreatedBy().getName(),
                     event.ticket().getEmailSubject());
         } catch (Exception ex) {
-            log.error("Error enviando email de creación de ticket {}: {}", event.ticket().getId(), ex.getMessage());
+            log.error("Error enviando email de creación de ticket {}: {}: {}", event.ticket().getId(),
+                    ex.getClass().getSimpleName(), ex.getMessage());
         }
     }
 
@@ -59,10 +60,12 @@ public class EmailService {
                         event.toEmail(), event.userName(), event.emailSubject());
                 case "NEW_MESSAGE" -> sendNewMessageEmail(
                         event.toEmail(), event.userName(), event.emailSubject(), event.extraParam());
-                default -> log.warn("Tipo de evento de email desconocido: {}", event.type());
+                default -> log.warn("Tipo de evento de email desconocido: {} (ticket {})", event.type(),
+                        event.ticketId());
             }
         } catch (Exception ex) {
-            log.error("Error enviando email tipo {} a {}: {}", event.type(), event.toEmail(), ex.getMessage());
+            log.error("Error enviando email tipo {} del ticket {}: {}: {}", event.type(), event.ticketId(),
+                    ex.getClass().getSimpleName(), ex.getMessage());
         }
     }
 
