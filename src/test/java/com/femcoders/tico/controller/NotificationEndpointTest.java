@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -99,6 +100,39 @@ class NotificationEndpointTest {
         mockMvc.perform(get("/api/notifications")).andExpect(status().isOk());
 
         assertEquals(20, requestedPageable().getPageSize());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "size,0", "size,-5", "page,-1" })
+    @WithMockUser
+    void should_return_400_when_unread_page_or_size_is_invalid(String param, String value) throws Exception {
+        mockMvc.perform(get("/api/notifications/unread").param(param, value))
+                .andExpect(status().isBadRequest());
+
+        verify(ticketMessageRepository, never())
+                .findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(eq(1L), any(Pageable.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1000,100", "100,100", "1,1" })
+    @WithMockUser
+    void should_cap_unread_page_size(String size, int expected) throws Exception {
+        mockMvc.perform(get("/api/notifications/unread").param("size", size))
+                .andExpect(status().isOk());
+
+        assertEquals(expected, requestedPageable().getPageSize());
+    }
+
+    @Test
+    @WithMockUser
+    void should_return_empty_unread_page_with_default_size_20_when_no_params() throws Exception {
+        mockMvc.perform(get("/api/notifications/unread"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+
+        Pageable pageable = requestedPageable();
+        assertEquals(20, pageable.getPageSize());
+        assertEquals(0, pageable.getPageNumber());
     }
 
     private Pageable requestedPageable() {
