@@ -6,7 +6,9 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,22 +17,21 @@ import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.enums.TicketStatus;
 
 @Repository
-public interface TicketRepository extends JpaRepository<Ticket, Long> {
+public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecificationExecutor<Ticket> {
+
+        @EntityGraph(attributePaths = { "labels" })
+        List<Ticket> findByIdIn(Collection<Long> ids);
+
+        @Override
+        @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
+        Page<Ticket> findAll(Specification<Ticket> spec, Pageable pageable);
 
         @EntityGraph(attributePaths = { "labels", "createdBy", "assignedTo" })
         public List<Ticket> findAll();
 
-        @EntityGraph(attributePaths = { "labels" })
-        public List<Ticket> findWithLabelsByIdIn(Collection<Long> ids);
-
-        @Override
-        @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
-        public Page<Ticket> findAll(Pageable pageable);
-
         @EntityGraph(attributePaths = { "labels", "createdBy", "assignedTo" })
         public List<Ticket> findByCreatedById(Long userId);
 
-        @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
         public Page<Ticket> findByCreatedById(Long userId, Pageable pageable);
 
         @EntityGraph(attributePaths = { "labels", "createdBy", "assignedTo" })
@@ -39,7 +40,6 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
         @EntityGraph(attributePaths = { "labels", "createdBy", "assignedTo" })
         public List<Ticket> findByCreatedByIdAndStatusNot(Long userId, TicketStatus status);
 
-        @EntityGraph(attributePaths = { "createdBy", "assignedTo" })
         public Page<Ticket> findByAssignedToId(Long adminId, Pageable pageable);
 
         @Query("SELECT t.createdBy.id, COUNT(t) FROM Ticket t " +

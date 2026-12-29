@@ -28,6 +28,7 @@ public interface TicketMapper {
     @Mapping(target = "version", ignore = true)
     Ticket toEntity(TicketCreateRequest dto);
 
+    @Mapping(target = "createdById", source = "createdBy.id")
     @Mapping(target = "createdByName", source = "createdBy.name")
     @Mapping(target = "assignedToId", source = "assignedTo.id")
     @Mapping(target = "assignedToName", source = "assignedTo.name")
@@ -41,7 +42,7 @@ public interface TicketMapper {
             return Set.of();
         }
         return labels.stream()
-                .map(l -> new LabelSummary(l.getName(), l.getColor(), l.getIsActive()))
+                .map(l -> new LabelSummary(l.getId(), l.getName(), l.getColor(), l.getIsActive()))
                 .collect(Collectors.toSet());
     }
 }

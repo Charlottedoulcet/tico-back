@@ -18,6 +18,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
@@ -39,6 +40,7 @@ import jakarta.persistence.EntityManager;
 class TicketListQueryCountTest {
 
     private static final int MAX_PAGE = 100;
+    private static final TicketFilterRequest NO_FILTER = new TicketFilterRequest(null, null, null, null, null);
 
     @MockitoBean private AuthService authService;
     @MockitoBean private NotificationService notificationService;
@@ -115,24 +117,24 @@ class TicketListQueryCountTest {
 
     @Test
     void should_run_same_number_of_queries_for_any_page_size_in_get_all_tickets() {
-        assertQueryCountIndependentOfPageSize(p -> ticketService.getAllTickets(p));
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getAllTickets(NO_FILTER, p));
     }
 
     @Test
     void should_run_same_number_of_queries_for_any_page_size_in_get_tickets_by_user() {
         when(authService.getAuthenticatedUser()).thenReturn(owner);
-        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByUser(p));
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByUser(NO_FILTER, p));
     }
 
     @Test
     void should_run_same_number_of_queries_for_any_page_size_in_get_tickets_by_admin() {
         when(authService.getAuthenticatedUser()).thenReturn(admin);
-        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByAdmin(p));
+        assertQueryCountIndependentOfPageSize(p -> ticketService.getTicketsByAdmin(NO_FILTER, p));
     }
 
     @Test
     void should_keep_total_order_and_all_labels_in_paged_list() {
-        Page<TicketResponse> page = ticketService.getAllTickets(PageRequest.of(1, 5, Sort.by("title")));
+        Page<TicketResponse> page = ticketService.getAllTickets(NO_FILTER, PageRequest.of(1, 5, Sort.by("title")));
 
         assertEquals(3 * MAX_PAGE, page.getTotalElements());
         assertEquals(5, page.getContent().size());

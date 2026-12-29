@@ -1,5 +1,8 @@
 package com.femcoders.tico.controller;
 
+import java.beans.PropertyEditorSupport;
+
+import org.springframework.beans.propertyeditors.CustomNumberEditor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -9,7 +12,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,7 +30,10 @@ import com.femcoders.tico.dto.request.ChangePriorityRequest;
 import com.femcoders.tico.dto.request.ChangeStatusRequest;
 import com.femcoders.tico.dto.request.CloseTicketRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.dto.request.TicketFilterRequest;
 import com.femcoders.tico.dto.response.TicketResponse;
+import com.femcoders.tico.enums.TicketPriority;
+import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.service.TicketService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -38,6 +47,23 @@ public class TicketController {
 
     private final TicketService ticketsService;
 
+    // A blank value (for example "%20%20") counts as a missing parameter, not as a conversion error.
+    @InitBinder
+    void treatBlankParametersAsMissing(WebDataBinder binder) {
+        binder.registerCustomEditor(Long.class, new CustomNumberEditor(Long.class, true));
+        binder.registerCustomEditor(TicketStatus.class, blankAsNullEnumEditor(TicketStatus.class));
+        binder.registerCustomEditor(TicketPriority.class, blankAsNullEnumEditor(TicketPriority.class));
+    }
+
+    private static <E extends Enum<E>> PropertyEditorSupport blankAsNullEnumEditor(Class<E> type) {
+        return new PropertyEditorSupport() {
+            @Override
+            public void setAsText(String text) {
+                setValue(StringUtils.hasText(text) ? Enum.valueOf(type, text.trim()) : null);
+            }
+        };
+    }
+
     @PostMapping
     public ResponseEntity<TicketResponse> createTicket(
             @Valid @RequestBody TicketCreateRequest dto) {
@@ -45,23 +71,50 @@ public class TicketController {
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
+    @Operation(summary = "List all tickets, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<TicketResponse>> getAllTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getAllTickets(pageable));
+        return ResponseEntity.ok(ticketsService.getAllTickets(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
+    @Operation(summary = "List the tickets created by the caller, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping("/my-tickets")
     public ResponseEntity<Page<TicketResponse>> getMyTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getTicketsByUser(pageable));
+        return ResponseEntity.ok(ticketsService.getTicketsByUser(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
+    @Operation(summary = "List the tickets assigned to the caller, with optional filters")
+    @ApiResponse(responseCode = "200", description = "Page of tickets")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
     @GetMapping("/assigned")
     public ResponseEntity<Page<TicketResponse>> getAssignedTickets(
+            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) TicketPriority priority,
+            @RequestParam(required = false) Long labelId,
+            @RequestParam(required = false) Long assigneeId,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(ticketsService.getTicketsByAdmin(pageable));
+        return ResponseEntity.ok(ticketsService.getTicketsByAdmin(
+                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
     }
 
     @Operation(summary = "Assign an admin to a ticket")

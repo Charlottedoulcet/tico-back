@@ -12,6 +12,7 @@ public record TicketResponse(
         String description,
         TicketStatus status,
         TicketPriority priority,
+        Long createdById,
         String createdByName,
         Long assignedToId,
         String assignedToName,
