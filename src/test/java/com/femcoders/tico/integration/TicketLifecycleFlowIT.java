@@ -292,6 +292,127 @@ class TicketLifecycleFlowIT {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void should_return_version_in_the_response_of_a_newly_created_ticket() throws Exception {
+        TicketCreateRequest createDto = new TicketCreateRequest(
+                "Ticket con version", "Descripcion suficientemente larga.", TicketPriority.LOW, List.of());
+
+        MvcResult result = mockMvc.perform(post("/api/tickets")
+                .header("Authorization", "Bearer " + employeeToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(createDto)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.version").isNumber())
+                .andReturn();
+
+        long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+        long version = objectMapper.readTree(result.getResponse().getContentAsString()).get("version").asLong();
+        assertEquals(ticketRepository.findById(id).orElseThrow().getVersion(), version);
+    }
+
+    @Test
+    void should_apply_every_change_and_bump_the_version_when_the_current_version_is_sent() throws Exception {
+        Label label = new Label();
+        label.setName("Bug");
+        label.setColor("#FF0000");
+        labelRepository.save(label);
+        Ticket ticket = createTicketDirectly();
+        ticketRepository.flush();
+        Long id = ticket.getId();
+        long version = ticket.getVersion();
+
+        MvcResult result = mockMvc.perform(patch("/api/tickets/{id}/assign-admin", id)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new AssignAdminRequest(admin.getId(), version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andReturn();
+        version = versionOf(result);
+
+        result = mockMvc.perform(patch("/api/tickets/{id}/status", id)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new ChangeStatusRequest(TicketStatus.OPEN, version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andReturn();
+        version = versionOf(result);
+
+        result = mockMvc.perform(post("/api/tickets/{id}/labels/{labelId}", id, label.getId())
+                .param("version", String.valueOf(version))
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.labels.length()").value(1))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andReturn();
+        version = versionOf(result);
+
+        result = mockMvc.perform(delete("/api/tickets/{id}/labels/{labelId}", id, label.getId())
+                .param("version", String.valueOf(version))
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.labels.length()").value(0))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andReturn();
+        version = versionOf(result);
+
+        result = mockMvc.perform(patch("/api/tickets/{id}/close", id)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CloseTicketRequest("Resuelto", version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.closingMessage").value("Resuelto"))
+                .andExpect(jsonPath("$.version").value(version + 1))
+                .andReturn();
+        version = versionOf(result);
+
+        mockMvc.perform(patch("/api/tickets/{id}/reopen", id).param("version", String.valueOf(version))
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.version").value(version + 1));
+    }
+
+    @Test
+    void should_apply_label_changes_when_no_version_is_sent() throws Exception {
+        Label label = new Label();
+        label.setName("Bug");
+        label.setColor("#FF0000");
+        labelRepository.save(label);
+        Ticket ticket = createTicketDirectly();
+        ticketRepository.flush();
+
+        mockMvc.perform(post("/api/tickets/{id}/labels/{labelId}", ticket.getId(), label.getId())
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.labels.length()").value(1));
+
+        mockMvc.perform(delete("/api/tickets/{id}/labels/{labelId}", ticket.getId(), label.getId())
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.labels.length()").value(0));
+    }
+
+    @Test
+    void should_return_409_when_reopen_sends_an_outdated_version_for_a_ticket_already_reopened() throws Exception {
+        Ticket ticket = createTicketDirectly();
+        ticket.setAssignedTo(admin);
+        ticketRepository.saveAndFlush(ticket);
+        Long outdated = ticket.getVersion() - 1;
+
+        mockMvc.perform(patch("/api/tickets/{id}/reopen", ticket.getId()).param("version", outdated.toString())
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+    }
+
+    private long versionOf(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("version").asLong();
+    }
+
     private Ticket createTicketDirectly() {
         Ticket ticket = new Ticket();
         ticket.setTitle("Ticket de prueba directo");

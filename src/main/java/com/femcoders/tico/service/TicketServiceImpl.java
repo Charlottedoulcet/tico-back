@@ -312,10 +312,6 @@ public class TicketServiceImpl implements TicketService {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
-                if (ticket.getStatus() != TicketStatus.CLOSED) {
-                        throw new BadRequestException("El ticket no está cerrado y no puede reactivarse");
-                }
-
                 User currentUser = authService.getAuthenticatedUser();
 
                 boolean isAssignedAdmin = ticket.getAssignedTo() != null
@@ -328,6 +324,10 @@ public class TicketServiceImpl implements TicketService {
                 }
 
                 checkVersion(ticket, version);
+
+                if (ticket.getStatus() != TicketStatus.CLOSED) {
+                        throw new BadRequestException("El ticket no está cerrado y no puede reactivarse");
+                }
 
                 boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
 

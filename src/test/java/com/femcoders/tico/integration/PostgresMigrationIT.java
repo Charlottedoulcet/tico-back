@@ -6,6 +6,7 @@ import com.femcoders.tico.service.EmailService;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -70,7 +71,20 @@ class PostgresMigrationIT {
             assertEquals(0, rs.getInt(1), "database must be empty before Flyway runs");
         }
 
+        // Upgrade path: tickets that exist at V4 must come out of V5 with version 0.
+        flywayConfig().target("4").load().migrate();
+        insertLegacyTickets();
         flyway().migrate();
+    }
+
+    private static void insertLegacyTickets() throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement()) {
+            st.execute("insert into users (name, email, password_hash, created_at) "
+                    + "values ('Legacy', 'legacy@tico.com', 'hash', now())");
+            st.execute("insert into tickets (title, description, priority, status, created_at, created_by) "
+                    + "select 'Legacy ticket ' || n, 'Created before V5', 'LOW', 'OPEN', now(), id "
+                    + "from users, generate_series(1, 2) as n where email = 'legacy@tico.com'");
+        }
     }
 
     @Test
@@ -99,19 +113,16 @@ class PostgresMigrationIT {
     }
 
     @Test
-    void should_give_version_0_to_a_ticket_inserted_without_version() throws SQLException {
-        try (Connection c = connection(); Statement st = c.createStatement()) {
-            st.execute("insert into users (name, email, password_hash, created_at) "
-                    + "values ('Legacy', 'legacy@tico.com', 'hash', now())");
-            st.execute("insert into tickets (title, description, priority, status, created_at, created_by) "
-                    + "select 'Legacy ticket', 'Created without version', 'LOW', 'OPEN', now(), id "
-                    + "from users where email = 'legacy@tico.com'");
-            try (ResultSet rs = st.executeQuery(
-                    "select version from tickets where title = 'Legacy ticket'")) {
-                assertTrue(rs.next());
-                assertEquals(0L, rs.getLong("version"));
-                assertFalse(rs.wasNull());
-            }
+    void should_give_version_0_to_tickets_that_existed_before_v5() throws SQLException {
+        try (Connection c = connection(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "select count(*) as total, count(version) as with_version, "
+                                + "count(*) filter (where version = 0) as zero "
+                                + "from tickets where title like 'Legacy ticket %'")) {
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt("total"));
+            assertEquals(2, rs.getInt("with_version"));
+            assertEquals(2, rs.getInt("zero"));
         }
     }
 
@@ -128,10 +139,13 @@ class PostgresMigrationIT {
     }
 
     private static Flyway flyway() {
+        return flywayConfig().load();
+    }
+
+    private static FluentConfiguration flywayConfig() {
         return Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration")
-                .load();
+                .locations("classpath:db/migration");
     }
 
     private static void assertColumn(String table, String column, String type, String defaultValue) throws SQLException {

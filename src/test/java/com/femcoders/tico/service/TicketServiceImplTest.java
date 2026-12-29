@@ -205,9 +205,19 @@ class TicketServiceImplTest {
     @Test
     void whenReopenTicket_notClosed_thenThrowsBadRequestException() {
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
 
         assertThrows(BadRequestException.class,
                 () -> ticketService.reopenTicket(1L, null));
+    }
+
+    @Test
+    void should_throw_conflict_when_reopen_with_outdated_version_and_ticket_was_already_reopened() {
+        ticket.setVersion(3L);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+
+        assertThrows(ConflictException.class, () -> ticketService.reopenTicket(1L, 2L));
     }
 
     @Test

@@ -25,12 +25,14 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "tickets")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 public class Ticket {
 
@@ -91,6 +93,24 @@ public class Ticket {
     @PostPersist
     public void generateEmailSubject() {
         this.emailSubject = "[TICO-" + this.id + "] " + this.title;
+    }
+
+    // Identity equality on the id: two copies of one ticket are equal, whatever their state or version.
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof Ticket)) {
+            return false;
+        }
+        Ticket that = (Ticket) other;
+        return id != null && id.equals(that.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return Ticket.class.hashCode();
     }
 
     public void close() {
