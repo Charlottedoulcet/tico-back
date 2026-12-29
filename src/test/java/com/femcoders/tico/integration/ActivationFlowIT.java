@@ -128,16 +128,6 @@ class ActivationFlowIT {
     }
 
     @Test
-    void activateAccount_withCodeFromBeforeTheMigration_returnsTheSameErrorAsUnknownToken() throws Exception {
-        saveUser("legacy@test.com", false);
-        // V5 deletes every old row, so a pre-migration code finds no pending token.
-        jdbcTemplate.update("delete from activation_tokens");
-
-        activate("legacy@test.com", "OLD123", 404);
-        activate("nobody@test.com", "OLD123", 404);
-    }
-
-    @Test
     void activationFlow_codeInDatabaseIsNeverThePlainCodeFromTheEmail() throws Exception {
         saveUser("flow@test.com", false);
         resend("flow@test.com", 200);

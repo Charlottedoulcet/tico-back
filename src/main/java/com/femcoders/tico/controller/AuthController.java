@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.femcoders.tico.dto.request.ResetPasswordConfirmRequest;
 import com.femcoders.tico.dto.request.ResetPasswordRequest;
 import com.femcoders.tico.service.AuthService;
+import com.femcoders.tico.service.VerificationGate;
 
 import jakarta.validation.Valid;
 
@@ -20,6 +21,7 @@ import jakarta.validation.Valid;
 public class AuthController {
 
   private final AuthService authService;
+  private final VerificationGate verificationGate;
 
   @PostMapping("/password/request")
   public ResponseEntity<Void> requestReset(@Valid @RequestBody ResetPasswordRequest dto) {
@@ -29,7 +31,7 @@ public class AuthController {
 
   @PostMapping("/password/confirm")
   public ResponseEntity<Void> confirmReset(@Valid @RequestBody ResetPasswordConfirmRequest dto) {
-    authService.confirmReset(dto);
+    verificationGate.run(() -> authService.confirmReset(dto));
     return ResponseEntity.ok().build();
   }
 }
