@@ -531,4 +531,35 @@ class UserServiceImplTest {
                 () -> userService.loadUserByUsername("noexiste@tico.com"));
     }
 
+    @Test
+    void should_log_user_id_and_cause_without_full_address_when_activation_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(UserServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            user.setId(31L);
+            when(userMapper.toEntity(createRequest)).thenReturn(user);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed_temp_password");
+            when(userRepository.save(user)).thenReturn(user);
+            when(activationService.generateCodeAndSaveToken(user, TokenType.ACTIVATION)).thenReturn("ABC123");
+            when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
+            doThrow(new IllegalStateException("SMTP caído")).when(emailService)
+                    .sendActivationEmail(anyString(), anyString(), anyString());
+
+            userService.createUser(createRequest);
+
+            List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@tico.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
 }

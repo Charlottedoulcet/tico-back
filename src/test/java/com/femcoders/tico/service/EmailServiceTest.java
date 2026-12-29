@@ -11,11 +11,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Multipart;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -24,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -32,6 +38,8 @@ import com.femcoders.tico.entity.User;
 import com.femcoders.tico.service.event.TicketCreatedEvent;
 import com.femcoders.tico.service.event.TicketEmailEvent;
 import com.femcoders.tico.utils.EmailTemplateBuilder;
+
+import java.util.List;
 
 @ExtendWith(MockitoExtension.class)
 class EmailServiceTest {
@@ -278,7 +286,7 @@ class EmailServiceTest {
         void priorityChanged_sendsEmail() throws MessagingException {
             stubForSend();
             emailService.onTicketEmail(
-                    new TicketEmailEvent("PRIORITY_CHANGED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "HIGH"));
+                    new TicketEmailEvent("PRIORITY_CHANGED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "HIGH", 7L));
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -289,7 +297,7 @@ class EmailServiceTest {
         void statusChanged_sendsEmail() throws MessagingException {
             stubForSend();
             emailService.onTicketEmail(
-                    new TicketEmailEvent("STATUS_CHANGED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "IN_PROGRESS"));
+                    new TicketEmailEvent("STATUS_CHANGED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "IN_PROGRESS", 7L));
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -299,7 +307,7 @@ class EmailServiceTest {
         @Test
         void closed_sendsEmail() throws MessagingException {
             stubForSend();
-            emailService.onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null));
+            emailService.onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null, 7L));
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -309,7 +317,7 @@ class EmailServiceTest {
         @Test
         void reopened_sendsEmail() throws MessagingException {
             stubForSend();
-            emailService.onTicketEmail(new TicketEmailEvent("REOPENED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null));
+            emailService.onTicketEmail(new TicketEmailEvent("REOPENED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null, 7L));
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -320,7 +328,7 @@ class EmailServiceTest {
         void newMessage_sendsEmail() throws MessagingException {
             stubForSend();
             emailService.onTicketEmail(
-                    new TicketEmailEvent("NEW_MESSAGE", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "Por favor reinicia."));
+                    new TicketEmailEvent("NEW_MESSAGE", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, "Por favor reinicia.", 7L));
 
             ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
             verify(mailSender).send(captor.capture());
@@ -331,7 +339,7 @@ class EmailServiceTest {
         void unknownType_doesNotThrowAndDoesNotSendEmail() {
             assertThatNoException().isThrownBy(
                     () -> emailService.onTicketEmail(
-                            new TicketEmailEvent("UNKNOWN_TYPE", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null)));
+                            new TicketEmailEvent("UNKNOWN_TYPE", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null, 7L)));
 
             verify(mailSender, never()).send(any(MimeMessage.class));
         }
@@ -340,7 +348,97 @@ class EmailServiceTest {
         void sadPath_exceptionIsSwallowedAndDoesNotPropagate() {
             assertThatNoException().isThrownBy(
                     () -> emailService
-                            .onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null)));
+                            .onTicketEmail(new TicketEmailEvent("CLOSED", TO_EMAIL, USER_NAME, EMAIL_SUBJECT, null, 7L)));
+        }
+    }
+
+    @Nested
+    class FailureLogging {
+
+        private ListAppender<ILoggingEvent> appender;
+        private Logger logger;
+
+        @BeforeEach
+        void attachAppender() {
+            logger = (Logger) LoggerFactory.getLogger(EmailService.class);
+            logger.setLevel(Level.ALL);
+            appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logger.detachAppender(appender);
+        }
+
+        private String render(ILoggingEvent e) {
+            String text = e.getFormattedMessage();
+            if (e.getThrowableProxy() != null) {
+                text += " " + e.getThrowableProxy().getClassName() + " " + e.getThrowableProxy().getMessage();
+            }
+            return text;
+        }
+
+        private List<String> allLogs() {
+            return appender.list.stream().map(this::render).toList();
+        }
+
+        @Test
+        void should_log_type_ticket_id_and_cause_without_address_when_ticket_event_email_fails()
+                throws MessagingException {
+            MimeMessage mockMsg = mock(MimeMessage.class);
+            when(mailSender.createMimeMessage()).thenReturn(mockMsg);
+            doThrow(new MessagingException("forced error")).when(mockMsg).setContent(any(Multipart.class));
+
+            emailService.onTicketEmail(
+                    new TicketEmailEvent("PRIORITY_CHANGED", "user@test.com", "Ana", "[TICO-5] Problema VPN", "HIGH",
+                            7L));
+
+            List<ILoggingEvent> errors = appender.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
+            assertThat(errors).hasSize(1);
+            assertThat(render(errors.get(0))).contains("PRIORITY_CHANGED", "7", "RuntimeException",
+                    "Error al enviar email");
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+
+        @Test
+        void should_log_exception_class_when_ticket_event_failure_has_null_message() {
+            when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException());
+
+            emailService.onTicketEmail(
+                    new TicketEmailEvent("CLOSED", "user@test.com", "Ana", "[TICO-5] Problema VPN", null, 7L));
+
+            assertThat(allLogs()).anyMatch(l -> l.contains("IllegalStateException") && l.contains("7"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+
+        @Test
+        void should_log_ticket_id_and_exception_class_without_address_when_ticket_created_email_fails() {
+            User creator = new User();
+            creator.setEmail("user@test.com");
+            creator.setName("Ana");
+            Ticket ticket = new Ticket();
+            ticket.setId(5L);
+            ticket.setCreatedBy(creator);
+            ticket.setEmailSubject("[TICO-5] Problema VPN");
+            when(mailSender.createMimeMessage()).thenThrow(new IllegalStateException());
+
+            emailService.onTicketCreated(new TicketCreatedEvent(ticket));
+
+            assertThat(allLogs()).anyMatch(l -> l.contains("5") && l.contains("IllegalStateException"));
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
+        }
+
+        @Test
+        void should_log_warning_with_type_and_ticket_id_without_address_when_event_type_is_unknown() {
+            emailService.onTicketEmail(
+                    new TicketEmailEvent("UNKNOWN_TYPE", "user@test.com", "Ana", "[TICO-5] Problema VPN", null, 7L));
+
+            List<ILoggingEvent> warns = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+            assertThat(warns).hasSize(1);
+            assertThat(render(warns.get(0))).contains("UNKNOWN_TYPE", "7");
+            assertThat(allLogs()).noneMatch(l -> l.contains("user@test.com"));
         }
     }
 }
