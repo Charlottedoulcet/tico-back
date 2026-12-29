@@ -380,4 +380,38 @@ class TicketServiceListFiltersTest {
         assertTrue(stats.getPrepareStatementCount() <= 4,
                 "too many statements: " + stats.getPrepareStatementCount());
     }
+
+    @Test
+    void should_find_ticket_by_id_only_inside_the_scope_of_my_tickets_and_assigned() {
+        Ticket mine = ticket("mine", TicketStatus.OPEN, employee, adminA);
+        Ticket theirs = ticket("theirs", TicketStatus.OPEN, otherEmployee, adminB);
+        entityManager.flush();
+        entityManager.clear();
+
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+        assertEquals(List.of("mine"),
+                titles(ticketService.getTicketsByUser(filter(null, null, String.valueOf(mine.getId())), PAGE)));
+        assertEquals(0, ticketService.getTicketsByUser(filter(null, null, "TIC-" + theirs.getId()), PAGE)
+                .getTotalElements());
+
+        when(authService.getAuthenticatedUser()).thenReturn(adminA);
+        assertEquals(List.of("mine"),
+                titles(ticketService.getTicketsByAdmin(filter(null, null, "TIC-" + mine.getId()), PAGE)));
+        assertEquals(0, ticketService.getTicketsByAdmin(filter(null, null, String.valueOf(theirs.getId())), PAGE)
+                .getTotalElements());
+    }
+
+    @Test
+    void should_return_empty_page_when_searching_a_number_larger_than_long_on_every_list() {
+        ticket("mine", TicketStatus.OPEN, employee, adminA);
+        entityManager.flush();
+        entityManager.clear();
+        String huge = "99999999999999999999";
+
+        when(authService.getAuthenticatedUser()).thenReturn(adminA);
+        assertEquals(0, ticketService.getAllTickets(filter(null, null, huge), PAGE).getTotalElements());
+        assertEquals(0, ticketService.getTicketsByAdmin(filter(null, null, huge), PAGE).getTotalElements());
+        when(authService.getAuthenticatedUser()).thenReturn(employee);
+        assertEquals(0, ticketService.getTicketsByUser(filter(null, null, huge), PAGE).getTotalElements());
+    }
 }

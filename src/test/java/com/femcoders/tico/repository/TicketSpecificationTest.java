@@ -344,4 +344,109 @@ class TicketSpecificationTest {
         assertEquals(List.of("t1", "t2"), titles(first));
         assertEquals(List.of("t3", "t4"), titles(second));
     }
+
+    @Test
+    void should_find_ticket_by_id_when_searching_digits_with_or_without_prefix_and_spaces() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Other", TicketStatus.OPEN, TicketPriority.LOW, null);
+        String id = String.valueOf(target.getId());
+
+        for (String search : List.of(id, "TIC-" + id, "tic-" + id, " TIC-" + id + " ")) {
+            Page<Ticket> page = find(filter(null, null, null, null, search), PageRequest.of(0, 10));
+            assertEquals(List.of("Unrelated"), titles(page), "search: '" + search + "'");
+        }
+    }
+
+    @Test
+    void should_find_ticket_by_id_when_searching_with_tico_prefix_in_any_case() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Other", TicketStatus.OPEN, TicketPriority.LOW, null);
+        String id = String.valueOf(target.getId());
+
+        for (String search : List.of("TICO-" + id, "tico-" + id, "Tico-" + id, " TICO-" + id + " ")) {
+            Page<Ticket> page = find(filter(null, null, null, null, search), PageRequest.of(0, 10));
+            assertEquals(List.of("Unrelated"), titles(page), "search: '" + search + "'");
+        }
+    }
+
+    @Test
+    void should_find_ticket_by_id_and_title_when_both_match_the_digits() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Error " + target.getId(), TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("Other", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, String.valueOf(target.getId())),
+                PageRequest.of(0, 10, Sort.by("id")));
+
+        assertEquals(List.of("Unrelated", "Error " + target.getId()), titles(page));
+        assertEquals(2, page.getTotalElements());
+    }
+
+    @Test
+    void should_match_exact_id_only_when_other_ids_start_with_the_same_digits() {
+        Ticket first = ticket("x", TicketStatus.OPEN, TicketPriority.LOW, null);
+        for (int i = 0; i < 120; i++) {
+            ticket("x", TicketStatus.OPEN, TicketPriority.LOW, null);
+        }
+
+        Page<Ticket> page = find(filter(null, null, null, null, "TIC-" + first.getId()), PageRequest.of(0, 50));
+
+        assertEquals(1, page.getTotalElements());
+        assertEquals(first.getId(), page.getContent().get(0).getId());
+    }
+
+    @Test
+    void should_match_by_title_only_when_search_is_not_prefix_and_digits() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.LOW, null);
+        ticket("see TIC-abc here", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> letters = find(filter(null, null, null, null, "TIC-abc"), PageRequest.of(0, 10));
+        Page<Ticket> wildcard = find(filter(null, null, null, null, "TIC-" + target.getId() + "%"),
+                PageRequest.of(0, 10));
+        Page<Ticket> spaced = find(filter(null, null, null, null, "TIC " + target.getId()),
+                PageRequest.of(0, 10));
+
+        assertEquals(List.of("see TIC-abc here"), titles(letters));
+        assertEquals(0, wildcard.getTotalElements());
+        assertEquals(0, spaced.getTotalElements());
+    }
+
+    @Test
+    void should_return_empty_page_without_error_when_searching_a_number_larger_than_long() {
+        ticket("one", TicketStatus.OPEN, TicketPriority.LOW, null);
+
+        Page<Ticket> page = find(filter(null, null, null, null, "99999999999999999999"),
+                PageRequest.of(0, 10));
+        Page<Ticket> prefixed = find(filter(null, null, null, null, "TIC-9223372036854775808"),
+                PageRequest.of(0, 10));
+
+        assertEquals(0, page.getTotalElements());
+        assertEquals(0, prefixed.getTotalElements());
+    }
+
+    @Test
+    void should_find_ticket_by_id_only_when_it_also_passes_the_other_filters() {
+        Ticket target = ticket("Unrelated", TicketStatus.OPEN, TicketPriority.HIGH, adminA, bug);
+        String id = String.valueOf(target.getId());
+
+        assertEquals(1, find(filter(TicketStatus.OPEN, TicketPriority.HIGH, bug.getId(), adminA.getId(), id),
+                PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(0, find(filter(TicketStatus.CLOSED, null, null, null, id), PageRequest.of(0, 10))
+                .getTotalElements());
+        assertEquals(0, find(filter(null, TicketPriority.LOW, null, null, id), PageRequest.of(0, 10))
+                .getTotalElements());
+        assertEquals(0, find(filter(null, null, urgent.getId(), null, id), PageRequest.of(0, 10))
+                .getTotalElements());
+        assertEquals(0, find(filter(null, null, null, adminB.getId(), id), PageRequest.of(0, 10))
+                .getTotalElements());
+    }
+
+    @Test
+    void should_not_search_description_when_searching_digits() {
+        Ticket other = ticket("Printer", TicketStatus.OPEN, TicketPriority.LOW, null);
+        other.setDescription("see 4242 for details");
+        ticketRepository.save(other);
+
+        assertEquals(0, find(filter(null, null, null, null, "4242"), PageRequest.of(0, 10)).getTotalElements());
+    }
 }
