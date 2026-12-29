@@ -12,6 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,6 +32,7 @@ import com.femcoders.tico.mapper.TicketMapper;
 import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.service.event.TicketEmailEvent;
 
 @ExtendWith(MockitoExtension.class)
 class TicketServiceImplTest {
@@ -184,6 +186,76 @@ class TicketServiceImplTest {
         ticketService.closeTicket(1L, null);
 
         verify(ticketRepository, never()).save(any());
+    }
+
+    private void stubClose() {
+        ticket.setAssignedTo(admin);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(authService.getAuthenticatedUser()).thenReturn(admin);
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+    }
+
+    private TicketEmailEvent captureSingleClosedEvent() {
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, times(1)).publishEvent(captor.capture());
+        TicketEmailEvent event = assertInstanceOf(TicketEmailEvent.class, captor.getValue());
+        assertEquals("CLOSED", event.type());
+        return event;
+    }
+
+    @Test
+    void should_include_closing_message_in_closed_email_event() {
+        stubClose();
+
+        ticketService.closeTicket(1L, "Problema resuelto");
+
+        assertEquals("Problema resuelto", captureSingleClosedEvent().extraParam());
+    }
+
+    @Test
+    void should_publish_closed_event_with_null_message_when_closing_message_is_null() {
+        stubClose();
+
+        ticketService.closeTicket(1L, null);
+
+        assertNull(captureSingleClosedEvent().extraParam());
+    }
+
+    @Test
+    void should_publish_closed_event_with_null_message_when_closing_message_is_blank() {
+        stubClose();
+
+        ticketService.closeTicket(1L, "   ");
+
+        assertNull(captureSingleClosedEvent().extraParam());
+    }
+
+    @Test
+    void should_not_publish_closed_event_when_creator_is_admin() {
+        User otherAdmin = new User();
+        otherAdmin.setId(3L);
+        otherAdmin.setName("Other Admin");
+        otherAdmin.setEmail("other@test.com");
+        otherAdmin.setRoles(Set.of(UserRole.ADMIN));
+        ticket.setCreatedBy(otherAdmin);
+        stubClose();
+
+        ticketService.closeTicket(1L, "Problema resuelto");
+
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void should_not_publish_event_when_ticket_already_closed() {
+        ticket.setAssignedTo(admin);
+        ticket.setStatus(TicketStatus.CLOSED);
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
+
+        ticketService.closeTicket(1L, "Problema resuelto");
+
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
