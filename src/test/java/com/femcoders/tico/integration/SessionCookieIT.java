@@ -39,7 +39,7 @@ import jakarta.servlet.http.Cookie;
 @ActiveProfiles("test")
 class SessionCookieIT {
 
-    private static final String COOKIE = "tico_session";
+    private static final String COOKIE = "__Host-tico_session";
 
     @Autowired
     private MockMvc mockMvc;
@@ -95,6 +95,15 @@ class SessionCookieIT {
 
         mockMvc.perform(get("/api/notifications").cookie(new Cookie(COOKIE, jwt)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void should_ignore_the_cookie_without_host_prefix_when_secure() throws Exception {
+        saveUser("c3@test.com");
+        String jwt = loginJwt("c3@test.com", "10.2.0.3");
+
+        mockMvc.perform(get("/api/notifications").cookie(new Cookie("tico_session", jwt)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

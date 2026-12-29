@@ -48,7 +48,7 @@ La API es consumida por un frontend React ([ver README Frontend](../tico_frontEn
 
 ## ✨ Funcionalidades principales
 
-- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization` y en la cookie `tico_session` (HttpOnly, SameSite=Lax; `Secure` según `app.session.cookie.secure`)
+- 🔐 **Autenticación JWT** — login stateless, token devuelto en cabecera `Authorization` y en la cookie `__Host-tico_session` (`tico_session` cuando `app.session.cookie.secure=false`, en desarrollo) (HttpOnly, SameSite=Lax; `Secure` según `app.session.cookie.secure`)
 - 🔑 **Control de acceso por rol** — rutas protegidas por `ADMIN` / `EMPLOYEE` con `@PreAuthorize`
 - ✉️ **Activación de cuenta por email** — el ADMIN crea usuarios; el empleado activa su cuenta con un código enviado por email
 - 🔒 **Reseteo de contraseña** — flujo completo de recuperación por email con token temporal

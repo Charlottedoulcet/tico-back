@@ -53,8 +53,9 @@ public class JWTAuthorizationFilter extends BasicAuthenticationFilter {
     if (header != null && header.startsWith("Bearer ")) {
       token = header.replace("Bearer ", "");
     } else if (request.getCookies() != null) {
+      String cookieName = jwtTokenService.cookieName();
       List<String> values = Arrays.stream(request.getCookies())
-          .filter(c -> JwtTokenService.SESSION_COOKIE.equals(c.getName()))
+          .filter(c -> c.getName().equals(cookieName))
           .map(Cookie::getValue)
           .toList();
       if (values.size() > 1) {

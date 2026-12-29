@@ -36,6 +36,12 @@ public class JwtTokenService {
         .sign(Algorithm.HMAC256(jwtSecret));
   }
 
+  // With the __Host- prefix a browser refuses a cookie set by a sibling subdomain. The prefix needs Secure,
+  // so plain http development keeps the short name.
+  public String cookieName() {
+    return cookieSecure ? "__Host-" + SESSION_COOKIE : SESSION_COOKIE;
+  }
+
   public ResponseCookie sessionCookie(String token) {
     return buildSessionCookie(token, Duration.ofMillis(jwtExpiration));
   }
@@ -45,7 +51,7 @@ public class JwtTokenService {
   }
 
   private ResponseCookie buildSessionCookie(String value, Duration maxAge) {
-    return ResponseCookie.from(SESSION_COOKIE, value)
+    return ResponseCookie.from(cookieName(), value)
         .httpOnly(true)
         .secure(cookieSecure)
         .path("/")
