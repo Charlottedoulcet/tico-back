@@ -855,4 +855,162 @@ class UserServiceImplTest {
         verify(userRepository).save(targetAdmin);
     }
 
+    private User employeeOwner(long id, boolean active) {
+        User u = new User();
+        u.setId(id);
+        u.setIsActive(active);
+        u.setRoles(Set.of(UserRole.EMPLOYEE));
+        return u;
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingEmployeeWithReassignEmail_movesCreatedTicketsAndNotifiesNewOwner() {
+        user.setIsActive(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        User current = admin(2L, true);
+        User newOwner = employeeOwner(3L, true);
+        Ticket first = new Ticket();
+        first.setId(10L);
+        first.setEmailSubject("[TICO-10] Uno");
+        Ticket second = new Ticket();
+        second.setId(11L);
+        second.setEmailSubject("[TICO-11] Dos");
+        stubToggle(current, user);
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED))
+                .thenReturn(List.of(first, second));
+
+        userService.toggleUserActive(1L, "new@test.com");
+
+        assertEquals(newOwner, first.getCreatedBy());
+        assertEquals(newOwner, second.getCreatedBy());
+        verify(notificationService).create(10L, current, 3L, "Se te ha transferido el ticket: [TICO-10] Uno");
+        verify(notificationService).create(11L, current, 3L, "Se te ha transferido el ticket: [TICO-11] Dos");
+        verify(ticketRepository, never()).findByAssignedToIdAndStatusNot(any(), any());
+        assertTrue(user.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenDeactivatingEmployeeWithoutReassignEmail_movesNothing() {
+        user.setIsActive(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        stubToggle(admin(2L, true), user);
+
+        userService.toggleUserActive(1L, " ");
+
+        verify(ticketRepository, never()).findByCreatedByIdAndStatusNot(any(), any());
+        verify(notificationService, never()).create(any(), any(), any(), any());
+        assertTrue(user.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenEmployeeReassignEmailIsUnknown_throwsNotFoundAndDoesNotDeactivate() {
+        user.setIsActive(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("ghost@test.com")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> userService.toggleUserActive(1L, "ghost@test.com"));
+        assertFalse(user.getDeactivated());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void toggleUserActive_whenEmployeeReassignTargetIsNotAnActiveEmployee_throwsBadRequestWithMessage() {
+        user.setIsActive(true);
+        user.setRoles(Set.of(UserRole.EMPLOYEE));
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("admin@test.com")).thenReturn(Optional.of(admin(3L, true)));
+        when(userRepository.findByEmailIgnoreCase("inactive@test.com"))
+                .thenReturn(Optional.of(employeeOwner(4L, false)));
+
+        BadRequestException notEmployee = assertThrows(BadRequestException.class,
+                () -> userService.toggleUserActive(1L, "admin@test.com"));
+        BadRequestException inactive = assertThrows(BadRequestException.class,
+                () -> userService.toggleUserActive(1L, "inactive@test.com"));
+
+        assertEquals("El usuario destino debe ser un empleado activo.", notEmployee.getMessage());
+        assertEquals("El usuario destino debe ser un empleado activo.", inactive.getMessage());
+        verify(notificationService, never()).create(any(), any(), any(), any());
+    }
+
+    @Test
+    void toggleUserActive_whenAdminHasOpenTicketsAndNoReassignEmail_throwsConflictWithMessage() {
+        User targetAdmin = admin(1L, true);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> userService.toggleUserActive(1L, null));
+
+        assertEquals("El administrador tiene tickets activos. Proporciona un email para reasignarlos.",
+                ex.getMessage());
+    }
+
+    @Test
+    void toggleUserActive_whenAdminReassignEmailIsUnknown_throwsNotFound() {
+        User targetAdmin = admin(1L, true);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+        when(userRepository.findByEmailIgnoreCase("ghost@test.com")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> userService.toggleUserActive(1L, "ghost@test.com"));
+        assertFalse(targetAdmin.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenAdminReassignTargetIsNotAnActiveAdmin_throwsBadRequestWithMessage() {
+        User targetAdmin = admin(1L, true);
+        Ticket openTicket = new Ticket();
+        openTicket.setId(1L);
+        when(authService.getAuthenticatedUser()).thenReturn(admin(2L, true));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(openTicket));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of());
+        when(userRepository.findByEmailIgnoreCase("emp@test.com")).thenReturn(Optional.of(employeeOwner(3L, true)));
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> userService.toggleUserActive(1L, "emp@test.com"));
+
+        assertEquals("El usuario destino debe ser un administrador activo.", ex.getMessage());
+        assertFalse(targetAdmin.getDeactivated());
+    }
+
+    @Test
+    void toggleUserActive_whenAdminHasAssignedAndCreatedTickets_notifiesNewOwnerWithEachText() {
+        User current = admin(2L, true);
+        User targetAdmin = admin(1L, true);
+        User newOwner = admin(3L, true);
+        Ticket assigned = new Ticket();
+        assigned.setId(20L);
+        assigned.setEmailSubject("[TICO-20] A");
+        Ticket created = new Ticket();
+        created.setId(21L);
+        created.setEmailSubject("[TICO-21] B");
+        stubToggle(current, targetAdmin);
+        when(userRepository.countActiveAdmins(UserRole.ADMIN)).thenReturn(2L);
+        when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(assigned));
+        when(ticketRepository.findByCreatedByIdAndStatusNot(1L, TicketStatus.CLOSED)).thenReturn(List.of(created));
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.of(newOwner));
+
+        userService.toggleUserActive(1L, "new@test.com");
+
+        assertEquals(newOwner, assigned.getAssignedTo());
+        assertEquals(newOwner, created.getCreatedBy());
+        verify(notificationService).create(20L, current, 3L, "Se te ha asignado el ticket: [TICO-20] A");
+        verify(notificationService).create(21L, current, 3L, "Se te ha transferido el ticket: [TICO-21] B");
+    }
+
 }
