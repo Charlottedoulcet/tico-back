@@ -56,6 +56,9 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public UserResponse createUser(AdminCreateUserRequest userDto) {
         requireRoles(userDto.roles());
+        if (userRepository.existsByEmail(userDto.email())) {
+            throw new ConflictException("Ya existe un usuario con ese email.");
+        }
         User user = userMapper.toEntity(userDto);
         user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
         User savedUser = userRepository.save(user);
@@ -143,6 +146,10 @@ public class UserServiceImpl implements UserService {
                 && !dto.roles().contains(UserRole.ADMIN)
                 && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
             throw new ConflictException("No puedes degradar al único administrador del sistema");
+        }
+
+        if (userRepository.existsByEmailAndIdNot(dto.email(), id)) {
+            throw new ConflictException("Ya existe un usuario con ese email.");
         }
 
         userMapper.updateEntity(dto, target);
