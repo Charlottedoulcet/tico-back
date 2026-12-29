@@ -198,6 +198,10 @@ src/test/java/com/femcoders/tico/
 │
 ├── TicoApplicationTests.java              → Smoke test (el contexto de Spring arranca correctamente)
 │
+├── config/                                → Tests del inicializador del administrador
+│   ├── AdminInitializerPersistenceTest.java
+│   └── AdminInitializerTest.java
+│
 ├── controller/                            → Tests unitarios de controladores (MockMvc en modo slice)
 │   ├── ActivationControllerTest.java
 │   ├── LabelControllerTest.java
@@ -209,10 +213,12 @@ src/test/java/com/femcoders/tico/
 │   ├── ActivationTokenTest.java
 │   └── TicketTest.java
 │
-├── integration/                           → Tests de integración (contexto completo Spring Boot + H2)
+├── integration/                           → Tests de integración (contexto completo Spring Boot + H2; PostgresMigrationIT usa PostgreSQL)
 │   ├── ActivationFlowIT.java              → Activación de cuenta y reseteo de contraseña
+│   ├── AdminInitializerIT.java            → Creación del primer administrador al arrancar
 │   ├── LabelCreationFlowIT.java           → Creación de etiquetas con control de acceso por rol
 │   ├── LoginFlowIT.java                   → Login y emisión de JWT
+│   ├── PostgresMigrationIT.java           → Scripts Flyway sobre PostgreSQL real (Testcontainers, requiere Docker)
 │   ├── TicketCreationFlowIT.java          → Creación de tickets, validaciones y generación de emailSubject
 │   ├── TicketLifecycleFlowIT.java         → Ciclo de vida completo: crear → asignar → cerrar → reabrir
 │   ├── TicketMessageFlowIT.java           → Mensajería interna con control de acceso entre roles
@@ -220,14 +226,16 @@ src/test/java/com/femcoders/tico/
 │
 ├── mapper/                                → Tests unitarios de mappers MapStruct
 │   ├── LabelMapperTest.java
-│   └── TicketMapperTest.java
+│   ├── TicketMapperTest.java
+│   └── UserMapperTest.java
 │
 ├── repository/                            → Tests de repositorio (Spring Data JPA + H2)
 │   ├── ActivationTokenRepositoryTest.java
 │   ├── LabelRepositoryTest.java
 │   ├── NotificationRepositoryTest.java
 │   ├── TicketRepositoryTest.java
-│   └── UserRepositoryTest.java
+│   ├── UserRepositoryTest.java
+│   └── UsersMigrationTest.java
 │
 ├── scheduler/                             → Test del scheduler de limpieza de tokens caducados
 │   └── TokenCleanupSchedulerTest.java
@@ -261,6 +269,7 @@ src/test/java/com/femcoders/tico/
 - **Java 21** o superior
 - **Maven 3**
 - **PostgreSQL** corriendo en el puerto `5432`
+- **Docker** en ejecución (necesario para los tests: `PostgresMigrationIT` levanta un PostgreSQL con Testcontainers)
 - Cuenta de email configurada para JavaMailSender (Gmail con contraseña de aplicación recomendado)
 
 ### Pasos
@@ -316,11 +325,13 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
 ./mvnw test
 ```
 
+`PostgresMigrationIT` necesita **Docker en ejecución**: levanta un PostgreSQL real con Testcontainers. Sin Docker, ese test falla.
+
 ---
 
 ## 🧪 Tests
 
-El proyecto cuenta con **35 clases de test** organizadas en cinco niveles:
+El proyecto cuenta con **41 clases de test** organizadas en cinco niveles:
 
 | Nivel            | Herramientas                               | Qué prueban                                                    |
 | ---------------- | ------------------------------------------ | -------------------------------------------------------------- |
@@ -328,11 +339,12 @@ El proyecto cuenta con **35 clases de test** organizadas en cinco niveles:
 | Slice (web)      | `@WebMvcTest` + MockMvc                    | Controladores en aislamiento, sin contexto completo            |
 | Repositorio      | `@DataJpaTest` + H2                        | Consultas Spring Data JPA contra base de datos en memoria      |
 | Integración      | `@SpringBootTest` + MockMvc + H2           | Flujos end-to-end HTTP → servicio → repositorio → BD           |
+| Integración (PostgreSQL) | `@SpringBootTest` + Testcontainers | Scripts Flyway sobre PostgreSQL real y `ddl-auto=validate` (requiere Docker) |
 | Smoke test       | `@SpringBootTest`                          | Verifica que el contexto completo de Spring arranca sin errores |
 
 ### Tests de integración
 
-Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria. Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
+Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, que usa PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -343,6 +355,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
 | `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
+| `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated` y `users.session_version` existen (NOT NULL, con valor por defecto) y que el contexto arranca con `ddl-auto=validate` |
 
 ### Límite de intentos (rate limit)
 
