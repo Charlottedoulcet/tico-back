@@ -527,7 +527,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado)                 |
 | GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado |
 | GET    | `/api/tickets/{id}/detail`           | Autenticado | Obtener detalle de un ticket           |
-| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin a un ticket              |
+| PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin a un ticket (solo admins activos; si no, 400) |
 | PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad                      |
 | PATCH  | `/api/tickets/{id}/status`           | ADMIN       | Cambiar estado                         |
 | PATCH  | `/api/tickets/{id}/close`            | ADMIN       | Cerrar ticket con mensaje              |
@@ -562,7 +562,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | GET    | `/api/users`             | Listar todos los usuarios (paginado)                                |
 | GET    | `/api/users/admins`      | Listar todos los administradores                                    |
 | GET    | `/api/users/{id}`        | Obtener usuario por ID                                              |
-| PUT    | `/api/users/{id}`        | Editar usuario                                                      |
+| PUT    | `/api/users/{id}`        | Editar usuario. Quitar el rol ADMIN se rechaza (409) mientras tenga tickets abiertos asignados; reasígnalos antes con `assign-admin` |
 | PATCH  | `/api/users/{id}/active` | Activar / desactivar usuario (con reasignación opcional de tickets) |
 
 ### 🔔 Notificaciones — `/api/notifications` (Autenticado)

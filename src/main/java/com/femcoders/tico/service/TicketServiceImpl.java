@@ -101,6 +101,10 @@ public class TicketServiceImpl implements TicketService {
                         throw new BadRequestException("No se puede asignar el ticket a un administrador inactivo");
                 }
 
+                if (!admin.getRoles().contains(UserRole.ADMIN)) {
+                        throw new BadRequestException("El usuario destino debe ser un administrador activo");
+                }
+
                 User currentUser = authService.getAuthenticatedUser();
                 boolean isReassignment = ticket.getAssignedTo() != null;
                 String content = isReassignment

@@ -128,6 +128,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest dto) {
         requireRoles(dto.roles());
         User currentUser = authService.getAuthenticatedUser();
@@ -143,6 +144,13 @@ public class UserServiceImpl implements UserService {
                 && !dto.roles().contains(UserRole.ADMIN)
                 && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
             throw new ConflictException("No puedes degradar al único administrador del sistema");
+        }
+
+        if (target.getRoles().contains(UserRole.ADMIN)
+                && !dto.roles().contains(UserRole.ADMIN)
+                && !ticketRepository.findByAssignedToIdAndStatusNot(id, TicketStatus.CLOSED).isEmpty()) {
+            throw new ConflictException(
+                    "El administrador tiene tickets abiertos asignados. Debes reasignarlos antes de quitarle el rol de administrador.");
         }
 
         userMapper.updateEntity(dto, target);
