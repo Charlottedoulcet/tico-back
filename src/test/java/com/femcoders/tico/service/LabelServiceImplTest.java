@@ -1,18 +1,27 @@
 package com.femcoders.tico.service;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import com.femcoders.tico.dto.request.LabelRequest;
 import com.femcoders.tico.dto.response.LabelResponse;
@@ -20,6 +29,7 @@ import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.ConflictException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.LabelMapper;
 import com.femcoders.tico.repository.LabelRepository;
@@ -82,9 +92,27 @@ class LabelServiceImplTest {
 
         when(labelRepository.existsByNameIgnoreCase("Software")).thenReturn(true);
 
-        assertThrows(IllegalStateException.class, ()
+        ConflictException ex = assertThrows(ConflictException.class, ()
                 -> labelService.createLabel(mockRequest)
         );
+
+        assertEquals("Ya existe una etiqueta con ese nombre.", ex.getMessage());
+        verify(labelRepository, never()).save(any());
+    }
+
+    @Test
+    void updateLabel_ShouldThrowConflict_WhenNameBelongsToAnotherLabel() {
+
+        when(labelRepository.findById(1L)).thenReturn(Optional.of(mockLabel));
+        when(labelRepository.existsByNameIgnoreCaseAndIdNot("Software", 1L)).thenReturn(true);
+
+        ConflictException ex = assertThrows(ConflictException.class, ()
+                -> labelService.updateLabel(1L, mockRequest)
+        );
+
+        assertEquals("Ya existe una etiqueta con ese nombre.", ex.getMessage());
+        verify(labelMapper, never()).updateEntity(any(), any());
+        verify(labelRepository, never()).save(any());
     }
 
     @Test
@@ -105,5 +133,48 @@ class LabelServiceImplTest {
         assertThrows(BadRequestException.class, ()
                 -> labelService.deactivateLabel(1L)
         );
+    }
+
+    @Test
+    void filterLabelsByName_ShouldReturnLabelsWithCountsFromRepository_WhenNameMatches() {
+        Pageable pageable = PageRequest.of(0, 20);
+        // getTickets() would fail if the service used it (no session outside a transaction)
+        Label label = new Label() {
+            @Override
+            public Set<Ticket> getTickets() {
+                throw new IllegalStateException("tickets must not be loaded");
+            }
+        };
+        label.setId(1L);
+        label.setName("Software");
+        label.setColor("#ff0000");
+        label.setIsActive(true);
+
+        when(labelRepository.findByNameContainingIgnoreCase("soft", pageable))
+                .thenReturn(new PageImpl<>(List.of(label), pageable, 1));
+        when(ticketRepository.countTicketsGroupedByLabelAndStatus()).thenReturn(List.of(
+                new Object[]{1L, TicketStatus.OPEN, 2L},
+                new Object[]{1L, TicketStatus.CLOSED, 3L}));
+
+        Page<LabelResponse> result = labelService.filterLabelsByName("soft", pageable);
+
+        assertEquals(1, result.getContent().size());
+        LabelResponse response = result.getContent().get(0);
+        assertEquals(Long.valueOf(1L), response.id());
+        assertEquals("Software", response.name());
+        assertEquals("#ff0000", response.color());
+        assertEquals(Long.valueOf(2L), response.activeTickets());
+        assertEquals(Long.valueOf(3L), response.closedTickets());
+    }
+
+    @Test
+    void filterLabelsByName_ShouldReturnEmptyPage_WhenNoLabelMatches() {
+        Pageable pageable = PageRequest.of(0, 20);
+        when(labelRepository.findByNameContainingIgnoreCase("xyz", pageable))
+                .thenReturn(Page.empty(pageable));
+
+        Page<LabelResponse> result = labelService.filterLabelsByName("xyz", pageable);
+
+        assertTrue(result.isEmpty());
     }
 }

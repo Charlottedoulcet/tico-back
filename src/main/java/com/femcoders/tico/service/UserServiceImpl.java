@@ -33,6 +33,7 @@ import com.femcoders.tico.mapper.UserMapper;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.UserDetail;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
 
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,9 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public UserResponse createUser(AdminCreateUserRequest userDto) {
         requireRoles(userDto.roles());
+        if (userRepository.existsByEmail(userDto.email())) {
+            throw new ConflictException("Ya existe un usuario con ese email.");
+        }
         User user = userMapper.toEntity(userDto);
         user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
         User savedUser = userRepository.save(user);
@@ -65,8 +69,9 @@ public class UserServiceImpl implements UserService {
         try {
             emailService.sendActivationEmail(savedUser.getEmail(), savedUser.getName(), code);
         } catch (Exception e) {
-            log.warn("No se pudo enviar el email de activación a {}: {}", maskEmail(savedUser.getEmail()),
-                    e.getMessage());
+            log.warn("No se pudo enviar el email de activación al usuario {} ({}): {}", savedUser.getId(),
+                    EmailMaskingUtils.maskEmail(savedUser.getEmail()),
+                    EmailMaskingUtils.describeCause(e, savedUser.getEmail()));
         }
 
         return userMapper.toResponseDTO(savedUser);
@@ -100,13 +105,6 @@ public class UserServiceImpl implements UserService {
                 });
     }
 
-    private static String maskEmail(String email) {
-        if (email == null || !email.contains("@"))
-            return "***";
-        int at = email.indexOf('@');
-        return email.charAt(0) + "***" + email.substring(at);
-    }
-
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         return userRepository.findByEmail(email)
@@ -128,6 +126,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest dto) {
         requireRoles(dto.roles());
         User currentUser = authService.getAuthenticatedUser();
@@ -140,13 +139,31 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
 
         if (target.getRoles().contains(UserRole.ADMIN)
+                && !Boolean.TRUE.equals(target.getDeactivated())
                 && !dto.roles().contains(UserRole.ADMIN)
-                && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
-            throw new ConflictException("No puedes degradar al único administrador del sistema");
+                && isLastActiveAdmin()) {
+            throw new ConflictException("No puedes degradar al único administrador activo del sistema");
+        }
+
+        if (userRepository.existsByEmailAndIdNot(dto.email(), id)) {
+            throw new ConflictException("Ya existe un usuario con ese email.");
+        }
+
+        if (target.getRoles().contains(UserRole.ADMIN)
+                && !dto.roles().contains(UserRole.ADMIN)
+                && !ticketRepository.findByAssignedToIdAndStatusNot(id, TicketStatus.CLOSED).isEmpty()) {
+            throw new ConflictException(
+                    "El administrador tiene tickets abiertos asignados. Debes reasignarlos antes de quitarle el rol de administrador.");
         }
 
         userMapper.updateEntity(dto, target);
         return userMapper.toResponseDTO(userRepository.save(target));
+    }
+
+    // Locks the active admin rows first, so concurrent requests are counted one after another.
+    private boolean isLastActiveAdmin() {
+        userRepository.lockActiveAdmins(UserRole.ADMIN);
+        return userRepository.countActiveAdmins(UserRole.ADMIN) <= 1;
     }
 
     private void requireRoles(Set<UserRole> roles) {
@@ -170,7 +187,7 @@ public class UserServiceImpl implements UserService {
 
         if (user.getRoles().contains(UserRole.ADMIN)
                 && isCurrentlyActive
-                && userRepository.countByRolesContaining(UserRole.ADMIN) <= 1) {
+                && isLastActiveAdmin()) {
             throw new ConflictException("No puedes desactivar al único administrador activo del sistema");
         }
 

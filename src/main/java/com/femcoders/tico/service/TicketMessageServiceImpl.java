@@ -68,7 +68,8 @@ public class TicketMessageServiceImpl implements TicketMessageService {
                         ticket.getCreatedBy().getEmail(),
                         ticket.getCreatedBy().getName(),
                         ticket.getEmailSubject(),
-                        saved.getContent()));
+                        saved.getContent(),
+                                        ticket.getId()));
             }
             notificationService.create(
                     ticket.getId(),

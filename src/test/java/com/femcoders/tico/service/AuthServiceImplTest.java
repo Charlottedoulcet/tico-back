@@ -385,4 +385,36 @@ class AuthServiceImplTest {
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
         assertTrue(fresh.isUsed());
     }
+
+    @Test
+    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_reset_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(AuthServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            mockUser.setId(31L);
+            when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+            when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+            when(tokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@test.com");
+            org.mockito.Mockito.doThrow(failure).when(emailService).sendResetEmail(anyString(), anyString(),
+                    anyString());
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> authService.requestReset("ana@test.com"));
+
+            assertEquals(failure, thrown);
+            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@test.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
 }

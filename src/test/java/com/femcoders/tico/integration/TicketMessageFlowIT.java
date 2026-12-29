@@ -3,11 +3,13 @@ package com.femcoders.tico.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.AssignAdminRequest;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.repository.TicketMessageRepository;
+import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
@@ -51,6 +53,8 @@ class TicketMessageFlowIT {
     private UserRepository userRepository;
     @Autowired
     private TicketRepository ticketRepository;
+    @Autowired
+    private LabelRepository labelRepository;
     @Autowired
     private TicketMessageRepository ticketMessageRepository;
     @Autowired
@@ -211,6 +215,33 @@ class TicketMessageFlowIT {
     }
 
     @Test
+    void should_read_and_answer_another_users_ticket_when_user_has_admin_and_employee_roles() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+        User dual = saveUser("dual@test.com", UserRole.ADMIN);
+        dual.getRoles().add(UserRole.EMPLOYEE);
+        dual = userRepository.save(dual);
+        ticketRepository.findById(ticketId).orElseThrow().setAssignedTo(dual);
+        ticketRepository.flush();
+        String dualToken = jwtTokenService.createToken(
+                dual.getEmail(), dual.getId(), Set.of("ROLE_ADMIN", "ROLE_EMPLOYEE"), dual.getSessionVersion());
+
+        mockMvc.perform(get("/api/tickets/{id}/detail", ticketId)
+                .header("Authorization", "Bearer " + dualToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + dualToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + dualToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "Respuesta de usuario con ambos roles.", null)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.content").value("Respuesta de usuario con ambos roles."));
+    }
+
+    @Test
     void should_deny_read_and_post_when_user_has_no_role() throws Exception {
         Long ticketId = createTicketAndAssignAdmin();
         User roleless = new User();
@@ -241,6 +272,30 @@ class TicketMessageFlowIT {
                 .getTotalElements());
     }
 
+    @Test
+    void should_accept_message_of_exactly_2000_characters() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "a".repeat(2000), null)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void should_return_400_with_content_error_when_message_has_2001_characters() throws Exception {
+        Long ticketId = createTicketAndAssignAdmin();
+
+        mockMvc.perform(post("/api/tickets/{id}/messages", ticketId)
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(ticketId, "a".repeat(2001), null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.content").value(
+                        org.hamcrest.Matchers.containsString("2000")));
+    }
+
     private String body(Long ticketId, String content, Long recipientId) throws Exception {
         Map<String, Object> map = new HashMap<>();
         map.put("ticketId", ticketId);
@@ -256,7 +311,7 @@ class TicketMessageFlowIT {
                 "Problema con la VPN corporativa",
                 "No puedo conectarme a la VPN desde casa desde ayer.",
                 TicketPriority.HIGH,
-                List.of());
+                List.of(saveActiveLabel().getId()));
 
         MvcResult result = mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + employeeToken)
@@ -268,7 +323,7 @@ class TicketMessageFlowIT {
         Long ticketId = objectMapper.readTree(
                 result.getResponse().getContentAsString()).get("id").asLong();
 
-        AssignAdminRequest assignDto = new AssignAdminRequest(admin.getId());
+        AssignAdminRequest assignDto = new AssignAdminRequest(admin.getId(), null);
         mockMvc.perform(patch("/api/tickets/{id}/assign-admin", ticketId)
                 .header("Authorization", "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -286,5 +341,13 @@ class TicketMessageFlowIT {
         user.setIsActive(true);
         user.getRoles().add(role);
         return userRepository.save(user);
+    }
+
+    private Label saveActiveLabel() {
+        Label label = new Label();
+        label.setName("Soporte");
+        label.setColor("#112233");
+        label.setIsActive(true);
+        return labelRepository.save(label);
     }
 }

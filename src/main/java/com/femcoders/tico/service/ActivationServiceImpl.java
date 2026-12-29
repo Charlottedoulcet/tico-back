@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import com.femcoders.tico.dto.request.ActivationRequest;
 import com.femcoders.tico.entity.ActivationToken;
@@ -20,7 +21,9 @@ import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.utils.EmailMaskingUtils;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ActivationServiceImpl implements ActivationService {
@@ -94,7 +97,13 @@ public class ActivationServiceImpl implements ActivationService {
 
     tokenRepository.invalidatePendingTokens(user.getId(), TokenType.ACTIVATION);
     String code = generateCodeAndSaveToken(user, TokenType.ACTIVATION);
-    emailService.sendActivationEmail(user.getEmail(), user.getName(), code);
+    try {
+      emailService.sendActivationEmail(user.getEmail(), user.getName(), code);
+    } catch (RuntimeException e) {
+      log.error("Failed to resend activation email to user {}: {}", user.getId(),
+          EmailMaskingUtils.describeCause(e, user.getEmail()));
+      throw e;
+    }
   }
 
   @Override

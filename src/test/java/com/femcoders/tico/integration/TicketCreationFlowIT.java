@@ -2,11 +2,13 @@ package com.femcoders.tico.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.request.TicketCreateRequest;
+import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
+import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.TicketRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
@@ -43,6 +45,8 @@ class TicketCreationFlowIT {
     @Autowired
     private TicketRepository ticketRepository;
     @Autowired
+    private LabelRepository labelRepository;
+    @Autowired
     private JwtTokenService jwtTokenService;
     @Autowired
     private ObjectMapper objectMapper;
@@ -60,7 +64,7 @@ class TicketCreationFlowIT {
                 "Mi impresora no funciona",
                 "Desde esta mañana la impresora de la planta 2 no imprime absolutamente nada.",
                 TicketPriority.MEDIUM,
-                List.of());
+                List.of(saveActiveLabel().getId()));
 
         mockMvc.perform(post("/api/tickets")
                 .header("Authorization", "Bearer " + token)
@@ -141,5 +145,13 @@ class TicketCreationFlowIT {
         user.setIsActive(true);
         user.getRoles().add(role);
         return userRepository.save(user);
+    }
+
+    private Label saveActiveLabel() {
+        Label label = new Label();
+        label.setName("Soporte");
+        label.setColor("#112233");
+        label.setIsActive(true);
+        return labelRepository.save(label);
     }
 }

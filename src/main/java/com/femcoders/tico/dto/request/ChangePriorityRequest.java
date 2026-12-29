@@ -5,5 +5,6 @@ import jakarta.validation.constraints.NotNull;
 
 public record ChangePriorityRequest(
         @NotNull
-        TicketPriority priority
+        TicketPriority priority,
+        Long version
 ) {}
