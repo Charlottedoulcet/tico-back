@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.femcoders.tico.dto.request.AdminCreateUserRequest;
 import com.femcoders.tico.dto.request.UpdateUserRequest;
+import com.femcoders.tico.dto.response.CreateUserResponse;
 import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.service.UserService;
 
@@ -34,7 +35,7 @@ public class UserController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<UserResponse> createUser(@Valid @RequestBody AdminCreateUserRequest userDto) {
+    public ResponseEntity<CreateUserResponse> createUser(@Valid @RequestBody AdminCreateUserRequest userDto) {
         return new ResponseEntity<>(userService.createUser(userDto), HttpStatus.CREATED);
     }
 
