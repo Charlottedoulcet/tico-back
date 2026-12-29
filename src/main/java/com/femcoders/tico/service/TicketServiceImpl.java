@@ -7,9 +7,11 @@ import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,7 +99,7 @@ public class TicketServiceImpl implements TicketService {
         @Transactional(readOnly = true)
         public Page<TicketResponse> getAllTickets(TicketFilterRequest filter, Pageable pageable) {
                 return toResponses(
-                                ticketsRepository.findAll(TicketSpecification.withFilters(filter), withIdTieBreak(pageable)));
+                                findPage(TicketSpecification.withFilters(filter), pageable));
         }
 
         @Override
@@ -105,18 +107,18 @@ public class TicketServiceImpl implements TicketService {
         public Page<TicketResponse> getTicketsByUser(TicketFilterRequest filter, Pageable pageable) {
                 User user = authService.getAuthenticatedUser();
                 // The base condition comes first; filters are added on top and can only narrow it.
-                return toResponses(ticketsRepository.findAll(
+                return toResponses(findPage(
                                 TicketSpecification.createdBy(user.getId()).and(TicketSpecification.withFilters(filter)),
-                                withIdTieBreak(pageable)));
+                                pageable));
         }
 
         @Override
         @Transactional(readOnly = true)
         public Page<TicketResponse> getTicketsByAdmin(TicketFilterRequest filter, Pageable pageable) {
                 User admin = authService.getAuthenticatedUser();
-                return toResponses(ticketsRepository.findAll(
+                return toResponses(findPage(
                                 TicketSpecification.assignedTo(admin.getId()).and(TicketSpecification.withFilters(filter)),
-                                withIdTieBreak(pageable)));
+                                pageable));
         }
 
         // Labels are a collection, so they are not fetched in the paged query (that would page in memory).
@@ -126,6 +128,19 @@ public class TicketServiceImpl implements TicketService {
                         ticketsRepository.findByIdIn(page.getContent().stream().map(Ticket::getId).toList());
                 }
                 return page.map(ticketMapper::toResponseDTO);
+        }
+
+        // Priority and status sort in business order, which the specification applies to the content query.
+        private Page<Ticket> findPage(Specification<Ticket> spec, Pageable pageable) {
+                Pageable sorted = withIdTieBreak(pageable);
+                if (sorted.isPaged() && TicketSpecification.hasBusinessOrder(sorted.getSort())) {
+                        Page<Ticket> page = ticketsRepository.findAll(
+                                        spec.and(TicketSpecification.orderedBy(sorted.getSort())),
+                                        PageRequest.of(sorted.getPageNumber(), sorted.getPageSize()));
+                        // Report the requested sort, not the unsorted request used to run the query.
+                        return new PageImpl<>(page.getContent(), sorted, page.getTotalElements());
+                }
+                return ticketsRepository.findAll(spec, sorted);
         }
 
         // Equal sort values would otherwise give an unstable order across pages.

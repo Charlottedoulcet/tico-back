@@ -1,6 +1,8 @@
 package com.femcoders.tico.controller;
 
 import java.beans.PropertyEditorSupport;
+import java.util.List;
+import java.util.Objects;
 
 import org.springframework.beans.propertyeditors.CustomNumberEditor;
 import org.springframework.data.domain.Page;
@@ -64,6 +66,15 @@ public class TicketController {
         };
     }
 
+    // A blank element of the status list is bound as null; it counts as missing.
+    private static List<TicketStatus> withoutBlanks(List<TicketStatus> statuses) {
+        if (statuses == null) {
+            return null;
+        }
+        List<TicketStatus> present = statuses.stream().filter(Objects::nonNull).toList();
+        return present.isEmpty() ? null : present;
+    }
+
     @PostMapping
     public ResponseEntity<TicketResponse> createTicket(
             @Valid @RequestBody TicketCreateRequest dto) {
@@ -71,50 +82,53 @@ public class TicketController {
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
-    @Operation(summary = "List all tickets, with optional filters")
+    @Operation(summary = "List all tickets, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
-    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<TicketResponse>> getAllTickets(
-            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) List<TicketStatus> status,
             @RequestParam(required = false) TicketPriority priority,
             @RequestParam(required = false) Long labelId,
             @RequestParam(required = false) Long assigneeId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean unassigned,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(ticketsService.getAllTickets(
-                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
+                new TicketFilterRequest(withoutBlanks(status), priority, labelId, assigneeId, search, unassigned), pageable));
     }
 
-    @Operation(summary = "List the tickets created by the caller, with optional filters")
+    @Operation(summary = "List the tickets created by the caller, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
-    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
     @GetMapping("/my-tickets")
     public ResponseEntity<Page<TicketResponse>> getMyTickets(
-            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) List<TicketStatus> status,
             @RequestParam(required = false) TicketPriority priority,
             @RequestParam(required = false) Long labelId,
             @RequestParam(required = false) Long assigneeId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean unassigned,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(ticketsService.getTicketsByUser(
-                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
+                new TicketFilterRequest(withoutBlanks(status), priority, labelId, assigneeId, search, unassigned), pageable));
     }
 
-    @Operation(summary = "List the tickets assigned to the caller, with optional filters")
+    @Operation(summary = "List the tickets assigned to the caller, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
-    @ApiResponse(responseCode = "400", description = "A filter value is invalid")
+    @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
     @GetMapping("/assigned")
     public ResponseEntity<Page<TicketResponse>> getAssignedTickets(
-            @RequestParam(required = false) TicketStatus status,
+            @RequestParam(required = false) List<TicketStatus> status,
             @RequestParam(required = false) TicketPriority priority,
             @RequestParam(required = false) Long labelId,
             @RequestParam(required = false) Long assigneeId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Boolean unassigned,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(ticketsService.getTicketsByAdmin(
-                new TicketFilterRequest(status, priority, labelId, assigneeId, search), pageable));
+                new TicketFilterRequest(withoutBlanks(status), priority, labelId, assigneeId, search, unassigned), pageable));
     }
 
     @Operation(summary = "Assign an admin to a ticket")
