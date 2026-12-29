@@ -389,6 +389,7 @@ class AuthServiceImplTest {
         resetToken(5);
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.encode(anyString())).thenAnswer(i -> "hash_" + i.getArgument(0));
         when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
 
         assertThrows(RateLimitException.class, () -> authService

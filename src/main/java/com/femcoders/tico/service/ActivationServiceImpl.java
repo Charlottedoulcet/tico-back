@@ -53,7 +53,7 @@ public class ActivationServiceImpl implements ActivationService {
           "Demasiados intentos fallidos. Espera 15 minutos y solicita un nuevo código");
     }
 
-    if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !token.getCode().equals(dto.code())) {
+    if (token.isUsed() || token.getExpiresAt().isBefore(LocalDateTime.now()) || !passwordEncoder.matches(dto.code(), token.getCode())) {
       token.setFailedAttempts(token.getFailedAttempts() + 1);
       tokenRepository.save(token);
       throw new BadRequestException("Los datos de activación no son válidos");
@@ -100,7 +100,7 @@ public class ActivationServiceImpl implements ActivationService {
     String code = generateCode();
     ActivationToken token = new ActivationToken();
     token.setUser(user);
-    token.setCode(code);
+    token.setCode(passwordEncoder.encode(code));
     token.setType(type);
     token.setExpiresAt(LocalDateTime.now().plusMinutes(30));
     tokenRepository.save(token);

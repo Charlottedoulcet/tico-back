@@ -345,7 +345,7 @@ class LoginFlowIT {
     private void saveResetToken(User user, String code) {
         ActivationToken token = new ActivationToken();
         token.setUser(user);
-        token.setCode(code);
+        token.setCode(passwordEncoder.encode(code));
         token.setType(TokenType.RESET);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
         tokenRepository.saveAndFlush(token);

@@ -440,7 +440,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 | -------------- | --------- | -------------------------------------------------------------------- |
 | id             | BIGINT PK | Auto-generado                                                        |
 | user_id        | BIGINT FK | → users                                                              |
-| code           | VARCHAR(6)| Código enviado por email                                             |
+| code           | VARCHAR(100)| Hash BCrypt del código (el código en claro solo se envía por email) |
 | type           | VARCHAR   | ACTIVATION o RESET                                                   |
 | expires_at     | TIMESTAMP | Caduca a los 30 minutos                                              |
 | used           | BOOLEAN   | `true` cuando se usa o se invalida                                   |
