@@ -135,30 +135,6 @@ class ActivationTokenRepositoryTest {
     }
 
     @Test
-    void migrationV5_deletesOldPlainCodesAndAllowsAHashInTheColumn() throws Exception {
-        flyway("4").migrate();
-        try (java.sql.Connection c = java.sql.DriverManager.getConnection(MIGRATION_DB, "sa", "");
-                java.sql.Statement st = c.createStatement()) {
-            st.execute("insert into users (is_active, created_at, email, name, password_hash) "
-                    + "values (false, now(), 'old@tico.com', 'Old', 'hash')");
-            st.execute("insert into activation_tokens (used, code, created_at, expires_at, user_id, type) "
-                    + "values (false, 'OLD123', now(), now(), 1, 'ACTIVATION')");
-
-            flyway("5").migrate();
-
-            try (java.sql.ResultSet rs = st.executeQuery("select count(*) from activation_tokens")) {
-                assertTrue(rs.next());
-                assertEquals(0, rs.getInt(1));
-            }
-            String hash = "$2a$10$" + "a".repeat(53);
-            st.execute("insert into activation_tokens (used, code, created_at, expires_at, user_id, type, failed_attempts) "
-                    + "values (false, '" + hash + "', now(), now(), 1, 'ACTIVATION', 0)");
-        } finally {
-            flyway("5").clean();
-        }
-    }
-
-    @Test
     void save_newToken_hasZeroFailedAttempts() {
         ActivationToken token = buildToken(user, "ABC123", TokenType.ACTIVATION, false, LocalDateTime.now().plusMinutes(20));
         em.persist(token);
@@ -212,15 +188,6 @@ class ActivationTokenRepositoryTest {
 
     private static final String MIGRATION_DB = "jdbc:h2:mem:migration_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
 
-    private org.flywaydb.core.Flyway flyway(String target) {
-        return org.flywaydb.core.Flyway.configure()
-                .dataSource(MIGRATION_DB, "sa", "")
-                .locations("classpath:db/migration")
-                .cleanDisabled(false)
-                .target(target)
-                .load();
-    }
-
     private ActivationToken buildToken(User owner, String code, TokenType type, boolean used, LocalDateTime expiresAt) {
         ActivationToken token = new ActivationToken();
         token.setUser(owner);
@@ -229,5 +196,14 @@ class ActivationTokenRepositoryTest {
         token.setUsed(used);
         token.setExpiresAt(expiresAt);
         return token;
+    }
+
+    private org.flywaydb.core.Flyway flyway(String target) {
+        return org.flywaydb.core.Flyway.configure()
+                .dataSource(MIGRATION_DB, "sa", "")
+                .locations("classpath:db/migration")
+                .cleanDisabled(false)
+                .target(target)
+                .load();
     }
 }

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,7 +69,13 @@ class AuthServiceImplTest {
 
         SecurityContextHolder.setContext(securityContext);
         lenient().when(passwordEncoder.matches("ABC123", "hash_ABC123")).thenReturn(true);
-        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request|"))).thenReturn(true);
+        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request "))).thenReturn(true);
+    }
+
+    // The mocked context lives on the test thread: left there, later integration tests cannot authenticate.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -114,39 +121,42 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoRateLimitSuperado() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuotaDeEmailsAgotada() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RateLimitException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoUsuarioNoExiste() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioNoExiste() {
         when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("noexiste@test.com"));
         verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoCuentaNoActivada() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuentaNoActivada() {
         mockUser.setIsActive(false);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
+        verify(tokenRepository, never()).save(any());
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
-
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoUsuarioDesactivado() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioDesactivado() {
         mockUser.setDeactivated(true);
         when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
         verify(rateLimiterService, never()).tryConsume("ana@test.com");
         verify(tokenRepository, never()).save(any());
         verify(emailService, never()).sendResetEmail(any(), any(), any());
@@ -328,9 +338,10 @@ class AuthServiceImplTest {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
         when(userRepository.findByEmail("Ana@Test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RateLimitException.class, () -> authService.requestReset("Ana@Test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("Ana@Test.com"));
 
         verify(rateLimiterService).tryConsume("ana@test.com");
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 
     @Test
@@ -375,7 +386,7 @@ class AuthServiceImplTest {
 
     @Test
     void requestReset_debeLimitarAntesDeBuscarUsuario_conCuotaPropia() {
-        when(rateLimiterService.tryConsume("reset-request|ghost@test.com")).thenReturn(false);
+        when(rateLimiterService.tryConsume("reset-request ghost@test.com")).thenReturn(false);
 
         assertThrows(RateLimitException.class, () -> authService.requestReset("Ghost@Test.com"));
 
@@ -413,5 +424,37 @@ class AuthServiceImplTest {
 
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
         assertTrue(fresh.isUsed());
+    }
+
+    @Test
+    void should_log_user_id_and_cause_without_full_address_and_rethrow_when_reset_email_fails() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory
+                .getLogger(AuthServiceImpl.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            mockUser.setId(31L);
+            when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+            when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+            when(tokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+            IllegalStateException failure = new IllegalStateException("SMTP caído para ana@test.com");
+            org.mockito.Mockito.doThrow(failure).when(emailService).sendResetEmail(anyString(), anyString(),
+                    anyString());
+
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> authService.requestReset("ana@test.com"));
+
+            assertEquals(failure, thrown);
+            java.util.List<String> logs = appender.list.stream().map(e -> e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : " " + e.getThrowableProxy().getClassName() + " "
+                            + e.getThrowableProxy().getMessage()))
+                    .toList();
+            assertTrue(logs.stream().anyMatch(l -> l.contains("31") && l.contains("IllegalStateException")
+                    && l.contains("SMTP caído")));
+            assertTrue(logs.stream().noneMatch(l -> l.contains("ana@test.com")));
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }

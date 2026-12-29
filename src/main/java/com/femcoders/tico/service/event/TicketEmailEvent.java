@@ -5,5 +5,6 @@ public record TicketEmailEvent(
                 String toEmail,
                 String userName,
                 String emailSubject,
-                String extraParam) {
+                String extraParam,
+                Long ticketId) {
 }

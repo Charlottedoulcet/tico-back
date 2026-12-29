@@ -61,7 +61,7 @@ public class LabelController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<LabelResponse> updateLabel(
             @PathVariable Long id,
-            @RequestBody LabelRequest dto) {
+            @Valid @RequestBody LabelRequest dto) {
         return ResponseEntity.ok(labelService.updateLabel(id, dto));
     }
 

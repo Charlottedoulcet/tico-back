@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Migrates a PostgreSQL (Docker required) to V4, stores a token with an old plain 6-character code,
- * runs V5 and then starts the application on that database.
+ * runs the later migrations (V7 hashes the codes) and then starts the application on that database.
  */
 @Tag("docker")
 @Testcontainers
@@ -70,7 +70,7 @@ class ActivationMigrationIT {
     @Autowired private JdbcTemplate jdbcTemplate;
 
     @BeforeAll
-    static void migrateToV4StoreAnOldTokenAndRunV5() throws SQLException {
+    static void migrateToV4StoreAnOldTokenAndUpgrade() throws SQLException {
         flyway("4").migrate();
         try (Connection c = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
@@ -80,11 +80,11 @@ class ActivationMigrationIT {
             st.executeUpdate("insert into activation_tokens (code, type, used, created_at, expires_at, user_id) "
                     + "select '" + OLD_CODE + "', 'ACTIVATION', false, now(), now() + interval '30 minutes', id "
                     + "from users where email = 'legacy@test.com'");
-            assertEquals(1, count(st), "the old token must exist before V5");
+            assertEquals(1, count(st), "the old token must exist before V7");
 
             flyway(null).migrate();
 
-            assertEquals(0, count(st), "V5 must leave activation_tokens empty");
+            assertEquals(0, count(st), "V7 must leave activation_tokens empty");
         }
     }
 
@@ -93,6 +93,12 @@ class ActivationMigrationIT {
             rs.next();
             return rs.getInt(1);
         }
+    }
+
+    // Both tests use the same user: a token requested by one must not be visible to the other.
+    @org.junit.jupiter.api.AfterEach
+    void removeRequestedTokens() {
+        jdbcTemplate.update("delete from activation_tokens");
     }
 
     @Test
