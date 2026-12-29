@@ -94,7 +94,7 @@ public class TicketServiceImpl implements TicketService {
                 Ticket ticket = ticketsRepository.findById(ticketId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
 
-                User admin = userRepository.findByIdForUpdate(adminId)
+                User admin = userRepository.findById(adminId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", adminId));
 
                 if (!Boolean.TRUE.equals(admin.getIsActive()) || Boolean.TRUE.equals(admin.getDeactivated())) {

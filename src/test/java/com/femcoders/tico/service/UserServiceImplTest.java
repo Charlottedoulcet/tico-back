@@ -192,7 +192,7 @@ class UserServiceImplTest {
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
 
         when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(targetAdmin));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(targetAdmin));
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(1L);
 
         assertThrows(ConflictException.class, () -> userService.updateUser(1L, dto));
@@ -217,7 +217,7 @@ class UserServiceImplTest {
         User target = adminTarget();
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(target));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
         lenient().when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
         lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(new Ticket()));
@@ -233,7 +233,7 @@ class UserServiceImplTest {
         User target = adminTarget();
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(target));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
         lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of());
@@ -250,7 +250,7 @@ class UserServiceImplTest {
         User target = adminTarget();
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(target));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
         when(userRepository.countByRolesContaining(UserRole.ADMIN)).thenReturn(2L);
         when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(new Ticket()))
@@ -271,7 +271,7 @@ class UserServiceImplTest {
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com",
                 Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(target));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
         lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(new Ticket()));
         when(userRepository.save(target)).thenReturn(target);
@@ -289,7 +289,7 @@ class UserServiceImplTest {
         target.setRoles(Set.of(UserRole.EMPLOYEE));
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
         when(authService.getAuthenticatedUser()).thenReturn(callerAdmin());
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(target));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(target));
         lenient().when(ticketRepository.findByAssignedToIdAndStatusNot(1L, TicketStatus.CLOSED))
                 .thenReturn(List.of(new Ticket()));
         when(userRepository.save(target)).thenReturn(target);
@@ -309,7 +309,7 @@ class UserServiceImplTest {
         UpdateUserRequest dto = new UpdateUserRequest("Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
 
         when(authService.getAuthenticatedUser()).thenReturn(currentAdmin);
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(user)).thenReturn(user);
         when(userMapper.toResponseDTO(user)).thenReturn(mockResponse);
 

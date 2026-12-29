@@ -109,7 +109,7 @@ class TicketServiceImplTest {
     @Test
     void whenAssignAdmin_thenAdminIsAssigned() {
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
         when(authService.getAuthenticatedUser()).thenReturn(admin);
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
@@ -125,7 +125,7 @@ class TicketServiceImplTest {
     void whenAssignAdmin_withInactiveAdmin_thenThrowsBadRequestException() {
         admin.setIsActive(false);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
 
         assertThrows(BadRequestException.class,
                 () -> ticketService.assignAdmin(1L, 2L));
@@ -135,7 +135,7 @@ class TicketServiceImplTest {
     void whenAssignAdmin_withDeactivatedAdmin_thenThrowsBadRequestException() {
         admin.setDeactivated(true);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
 
         assertThrows(BadRequestException.class,
                 () -> ticketService.assignAdmin(1L, 2L));
@@ -146,7 +146,7 @@ class TicketServiceImplTest {
     void should_throw_bad_request_when_assignee_is_not_admin() {
         employee.setIsActive(true);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(employee));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(employee));
         lenient().when(authService.getAuthenticatedUser()).thenReturn(admin);
 
         assertThrows(BadRequestException.class, () -> ticketService.assignAdmin(1L, 1L));
@@ -162,7 +162,7 @@ class TicketServiceImplTest {
         User caller = new User();
         caller.setId(3L);
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
         when(authService.getAuthenticatedUser()).thenReturn(caller);
         when(ticketRepository.save(ticket)).thenReturn(ticket);
         when(ticketMapper.toResponseDTO(ticket)).thenReturn(ticketResponse);
@@ -185,7 +185,7 @@ class TicketServiceImplTest {
     @Test
     void whenAssignAdmin_withNonExistentAdmin_thenThrowsResourceNotFoundException() {
         when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+        when(userRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
                 () -> ticketService.assignAdmin(1L, 99L));
