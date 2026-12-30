@@ -14,6 +14,10 @@ import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
 import com.femcoders.tico.service.EmailService;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import com.femcoders.tico.repository.TicketMessageRepository;
+import com.femcoders.tico.service.event.TicketCreatedEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class TicketCreationFlowIT {
 
     @Autowired
@@ -50,6 +55,11 @@ class TicketCreationFlowIT {
     private JwtTokenService jwtTokenService;
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private TicketMessageRepository ticketMessageRepository;
+    @Autowired
+    private ApplicationEvents events;
 
     @MockitoBean
     private EmailService emailService;
@@ -116,6 +126,36 @@ class TicketCreationFlowIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isBadRequest());
+    }
+
+    // The test transaction never commits, so the mail listener (AFTER_COMMIT) does not run here: the
+    // email subject is what the published event carries, and EmailService sends it as it is.
+    @Test
+    void should_use_the_stored_subject_in_the_notification_and_the_email_event_when_ticket_is_created()
+            throws Exception {
+        User employee = saveUser("sofia@test.com", UserRole.EMPLOYEE);
+        String token = jwtTokenService.createToken(
+                employee.getEmail(), employee.getId(), Set.of("ROLE_EMPLOYEE"), employee.getSessionVersion());
+
+        mockMvc.perform(post("/api/tickets")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new TicketCreateRequest(
+                        "La VPN no conecta",
+                        "Desde esta mañana la VPN no conecta desde casa.",
+                        TicketPriority.MEDIUM,
+                        List.of(saveActiveLabel().getId())))))
+                .andExpect(status().isCreated());
+
+        Ticket saved = ticketRepository.findByCreatedById(employee.getId()).get(0);
+        String subject = "[TIC-" + saved.getId() + "] La VPN no conecta";
+        assertEquals(subject, saved.getEmailSubject());
+        assertEquals(List.of(subject), events.stream(TicketCreatedEvent.class)
+                .map(e -> e.ticket().getEmailSubject()).toList());
+        ticketMessageRepository.flush();
+        assertTrue(ticketMessageRepository.findAll().stream()
+                .anyMatch(m -> employee.getId().equals(m.getRecipientId())
+                        && ("Tu ticket ha sido creado: " + subject).equals(m.getContent())));
     }
 
     @Test
