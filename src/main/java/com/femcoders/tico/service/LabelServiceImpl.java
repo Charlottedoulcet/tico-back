@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 
 import com.femcoders.tico.dto.response.LabelTicketCountsResponse;
-import com.femcoders.tico.utils.InstantMappingUtils;
+import com.femcoders.tico.mapper.InstantMappingUtils;
 import com.femcoders.tico.dto.request.LabelRequest;
 import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.entity.Label;

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.femcoders.tico.dto.response.AuthResponse;
+import com.femcoders.tico.dto.response.CsrfResponse;
+import com.femcoders.tico.dto.response.LabelSummary;
+import com.femcoders.tico.dto.response.LabelTicketCountsResponse;
+import com.femcoders.tico.dto.response.NotificationResponse;
+import com.femcoders.tico.dto.response.NotificationSummaryResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.TicketMessage;
@@ -48,6 +55,7 @@ import jakarta.persistence.EntityManager;
 @ActiveProfiles("test")
 class TimestampOffsetIT {
 
+    private static final Set<String> DATE_FIELDS = Set.of("createdAt", "updatedAt", "closedAt");
     private static final String OFFSET = ".*(Z|[+-]\\d\\d:\\d\\d)$";
 
     @Autowired private MockMvc mockMvc;
@@ -127,6 +135,15 @@ class TimestampOffsetIT {
         for (JsonNode n : List.of(ticketJson, openJson, messageJson, labelJson, userJson)) {
             assertDatesHaveOffset(n);
         }
+
+        // every other response DTO, including nested ones, goes through the application's ObjectMapper too
+        NotificationResponse notification = new NotificationResponse(1L, 1L, "x", false, Instant.now());
+        assertDatesHaveOffset(json(notification));
+        assertDatesHaveOffset(json(new NotificationSummaryResponse(1L, List.of(notification))));
+        assertNoDateWithoutOffset(json(new CsrfResponse("X-CSRF-TOKEN", "token")));
+        assertNoDateWithoutOffset(json(new AuthResponse(1L, "u", "u@test.com", Set.of("ROLE_ADMIN"))));
+        assertNoDateWithoutOffset(json(new LabelSummary(1L, "l", "#112233", true)));
+        assertNoDateWithoutOffset(json(LabelTicketCountsResponse.from(List.of())));
     }
 
     @Test
@@ -171,16 +188,33 @@ class TimestampOffsetIT {
         List<String> dates = new ArrayList<>();
         collect(root, dates);
         assertFalse(dates.isEmpty(), "no date found in " + root);
+        assertNoDateWithoutOffset(root);
+    }
+
+    /** Every date field must be a JSON string with an offset (or null); no other date-like text is allowed. */
+    private void assertNoDateWithoutOffset(JsonNode root) {
+        List<String> dates = new ArrayList<>();
+        collect(root, dates);
         for (String d : dates) {
             assertTrue(d.matches(OFFSET), "date without offset: " + d);
         }
     }
 
     private void collect(JsonNode node, List<String> out) {
-        if (node.isTextual() && node.asText().matches("^\\d{4}-\\d\\d-\\d\\d.*")) {
-            out.add(node.asText());
-        } else if (node.isContainerNode()) {
+        if (node.isObject()) {
+            node.fields().forEachRemaining(e -> {
+                JsonNode v = e.getValue();
+                if (DATE_FIELDS.contains(e.getKey()) && !v.isNull()) {
+                    assertTrue(v.isTextual(), e.getKey() + " is not an ISO string: " + v);
+                    out.add(v.asText());
+                } else {
+                    collect(v, out);
+                }
+            });
+        } else if (node.isArray()) {
             node.forEach(c -> collect(c, out));
+        } else if (node.isTextual() && node.asText().matches("^\\d{4}-\\d\\d-\\d\\d.*")) {
+            out.add(node.asText());
         }
     }
 

@@ -1,6 +1,5 @@
 package com.femcoders.tico.mapper;
 
-import com.femcoders.tico.utils.InstantMappingUtils;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;

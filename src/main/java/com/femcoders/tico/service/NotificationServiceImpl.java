@@ -7,7 +7,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
-import com.femcoders.tico.utils.InstantMappingUtils;
+import com.femcoders.tico.mapper.InstantMappingUtils;
 
 import lombok.RequiredArgsConstructor;
 

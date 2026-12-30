@@ -1,6 +1,5 @@
 package com.femcoders.tico.mapper;
 
-import com.femcoders.tico.utils.InstantMappingUtils;
 import org.mapstruct.Mapper;
 
 import com.femcoders.tico.dto.request.TicketMessageRequest;

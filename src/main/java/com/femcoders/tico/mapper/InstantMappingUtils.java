@@ -1,4 +1,4 @@
-package com.femcoders.tico.utils;
+package com.femcoders.tico.mapper;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
