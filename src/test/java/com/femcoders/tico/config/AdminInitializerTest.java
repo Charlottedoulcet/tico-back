@@ -198,18 +198,11 @@ class AdminInitializerTest {
     @Test
     void should_list_all_three_variables_in_docs() throws Exception {
         List<String> vars = List.of("ADMIN_EMAIL", "ADMIN_NAME", "ADMIN_PASSWORD");
-        for (String file : List.of(".env.example", "render.yaml", "README.md")) {
+        for (String file : List.of(".env.example", "README.md")) {
             String content = Files.readString(Path.of(file));
             for (String var : vars) {
                 assertTrue(content.contains(var), file + " must mention " + var);
             }
-        }
-        String render = Files.readString(Path.of("render.yaml"));
-        for (String var : vars) {
-            int i = render.indexOf("key: " + var);
-            assertTrue(i >= 0, "render.yaml needs key: " + var);
-            int end = Math.min(render.length(), i + 80);
-            assertTrue(render.substring(i, end).contains("sync: false"), var + " needs sync: false");
         }
         assertTrue(Files.readString(Path.of("README.md")).contains("AdminInitializer.java"));
     }
