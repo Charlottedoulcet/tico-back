@@ -117,10 +117,10 @@ class PostgresLabelNameConflictIT {
         // Both requests pass the pre-check before either one saves.
         CountDownLatch bothChecked = new CountDownLatch(2);
         doAnswer(invocation -> {
-            Object exists = invocation.callRealMethod();
+            // "false" is what the database would answer: no label exists yet. The spy cannot call a repository method.
             bothChecked.countDown();
             bothChecked.await(5, TimeUnit.SECONDS);
-            return exists;
+            return false;
         }).when(labelRepository).existsByNameIgnoreCase(any());
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
