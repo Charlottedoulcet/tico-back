@@ -93,7 +93,7 @@ src/main/java/com/femcoders/tico/
 │
 ├── config/
 │   ├── AdminInitializer.java             → Crea el primer admin al arrancar si no hay ninguno
-│   ├── CorsConfig.java                   → CORS (permite localhost:5173)
+│   ├── CorsConfig.java                   → CORS (orígenes de `CORS_ALLOWED_ORIGINS`, separados por comas; por defecto localhost:5173)
 │   └── OpenApiConfig.java                → Configuración Swagger
 │
 ├── controller/
@@ -119,11 +119,13 @@ src/main/java/com/femcoders/tico/
 │   │   ├── ResetPasswordConfirmRequest.java
 │   │   ├── ResetPasswordRequest.java
 │   │   ├── TicketCreateRequest.java
+│   │   ├── TicketFilterRequest.java
 │   │   ├── TicketMessageRequest.java
 │   │   └── UpdateUserRequest.java
 │   └── response/
 │       ├── AuthResponse.java
 │       ├── CreateUserResponse.java
+│       ├── CsrfResponse.java
 │       ├── LabelResponse.java
 │       ├── LabelSummary.java
 │       ├── LabelTicketCountsResponse.java
@@ -150,10 +152,11 @@ src/main/java/com/femcoders/tico/
 │   ├── GlobalExceptionHandler.java
 │   ├── BadRequestException.java          → 400
 │   ├── ConflictException.java            → 409
-│   ├── InternalServerException.java      → 500
-│   ├── InvalidIdException.java
-│   ├── InvalidValueException.java
-│   ├── MethodNotAllowedException.java    → 405
+│   ├── ForbiddenActionException.java     → 403 (regla de negocio, la sesión sigue siendo válida)
+│   ├── InvalidValueException.java        → 400
+│   ├── RateLimitException.java           → 429
+│   ├── ResourceNotFoundException.java    → 404
+│   ├── MaxUtf8Bytes.java                 → Anotación de validación: máximo de bytes en UTF-8
 │   └── ExceptionResponseBuilder.java
 │
 ├── mapper/
@@ -167,30 +170,46 @@ src/main/java/com/femcoders/tico/
 │   ├── LabelRepository.java
 │   ├── TicketMessageRepository.java
 │   ├── TicketRepository.java
+│   ├── TicketSpecification.java
 │   └── UserRepository.java
 │
+├── scheduler/
+│   └── TokenCleanupScheduler.java        → Elimina tokens y contadores de límite caducados
+│
 ├── security/
+│   ├── CustomAuthenticationManager.java
+│   ├── JwtTokenService.java              → Crea y valida el JWT y la cookie de sesión
+│   ├── PasswordEncoderConfig.java
 │   ├── SecurityConfig.java               → Reglas de protección de rutas
+│   ├── UserDetail.java
 │   └── filter/
 │       ├── CsrfFilter.java               → Exige la cabecera `X-CSRF-TOKEN` en las peticiones no seguras autenticadas con la cookie
 │       ├── JWTAuthenticationFilter.java  → POST /login, emite JWT (cabecera y cookie)
 │       └── JWTAuthorizationFilter.java   → Valida el Bearer token (o, sin cabecera, la cookie `tico_session`) en cada request
 │
-└── service/
+├── service/
     ├── ActivationService.java + ActivationServiceImpl.java
     ├── AuthService.java + AuthServiceImpl.java
     ├── EmailService.java
     ├── LabelService.java + LabelServiceImpl.java
     ├── NotificationService.java + NotificationServiceImpl.java
     ├── RateLimiterService.java
+    ├── ServiceRules.java
     ├── TicketMessageService.java + TicketMessageServiceImpl.java
     ├── TicketService.java + TicketServiceImpl.java
     ├── UserService.java + UserServiceImpl.java
+    ├── VerificationGate.java
     └── event/
         ├── TicketCreatedEvent.java
         ├── ActivationEmailEvent.java
         ├── PasswordResetEmailEvent.java
         └── TicketEmailEvent.java
+│
+└── utils/
+    ├── EmailMaskingUtils.java
+    ├── EmailTemplateBuilder.java
+    ├── LabelMappingUtils.java
+    └── TicketStatusHelper.java
 ```
 
 > La arquitectura sigue el patrón **Controller → Service → Repository** con interfaces para desacoplar la lógica de negocio de la implementación.
@@ -201,34 +220,58 @@ src/main/java/com/femcoders/tico/
 src/test/java/com/femcoders/tico/
 │
 ├── TicoApplicationTests.java              → Smoke test (el contexto de Spring arranca correctamente)
+├── UnusedCodeRemovedTest.java
 │
 ├── config/                                → Tests del inicializador del administrador
 │   ├── AdminInitializerPersistenceTest.java
 │   └── AdminInitializerTest.java
 │
-├── controller/                            → Tests unitarios de controladores (MockMvc en modo slice)
+├── controller/                            → Tests de controladores (MockMvc en modo slice)
 │   ├── ActivationControllerTest.java
+│   ├── BadRequestErrorsTest.java
 │   ├── LabelControllerTest.java
+│   ├── LabelControllerValidationTest.java
 │   ├── NotificationControllerTest.java
+│   ├── NotificationEndpointTest.java
 │   ├── TicketControllerTest.java
+│   ├── TicketListFiltersWebTest.java
 │   └── UserControllerTest.java
 │
 ├── entity/                                → Tests unitarios de entidades
 │   ├── ActivationTokenTest.java
 │   └── TicketTest.java
 │
-├── integration/                           → Tests de integración (contexto completo Spring Boot + H2; PostgresMigrationIT usa PostgreSQL)
-│   ├── ActivationFlowIT.java              → Activación de cuenta y reseteo de contraseña
-│   ├── AdminInitializerIT.java            → Creación del primer administrador al arrancar
-│   ├── EmailFailureLoggingIT.java         → Fallo o bloqueo del correo en reenvío y reseteo: respuesta 200, token guardado, error en el log sin el email
-│   ├── LabelCreationFlowIT.java           → Creación de etiquetas con control de acceso por rol
-│   ├── LoginFlowIT.java                   → Login y emisión de JWT
-│   ├── CsrfProtectionIT.java              → Prueba anti-CSRF en sesiones con cookie
-│   ├── PostgresMigrationIT.java           → Scripts Flyway sobre PostgreSQL real (Testcontainers, requiere Docker)
-│   ├── TicketCreationFlowIT.java          → Creación de tickets, validaciones y generación de emailSubject
-│   ├── TicketLifecycleFlowIT.java         → Ciclo de vida completo: crear → asignar → cerrar → reabrir
-│   ├── TicketMessageFlowIT.java           → Mensajería interna con control de acceso entre roles
-│   └── UserCreationFlowIT.java            → Alta de usuarios y restricciones por rol
+├── exception/
+│   └── OptimisticLockHandlingTest.java
+│
+├── integration/                           → Tests de integración (contexto completo Spring Boot + H2; los `Postgres*IT` y `ActivationMigrationIT` usan PostgreSQL con Testcontainers)
+│   ├── ActivationFlowIT.java
+│   ├── ActivationMigrationIT.java
+│   ├── AdminInitializerIT.java
+│   ├── ApiDocsCompletenessDevIT.java
+│   ├── AssignVsDemotionIT.java
+│   ├── CsrfProtectionIT.java
+│   ├── DuplicateConflictFlowIT.java
+│   ├── EmailFailureLoggingIT.java
+│   ├── LabelCreationFlowIT.java
+│   ├── LastActiveAdminIT.java
+│   ├── LoginFlowIT.java
+│   ├── PasswordLengthFlowIT.java
+│   ├── PostgresMigrationIT.java
+│   ├── PostgresTicketSortIT.java
+│   ├── PostgresV6MigrationIT.java
+│   ├── PostgresV8MigrationIT.java
+│   ├── ProductionHardeningDevIT.java
+│   ├── ProductionHardeningIT.java
+│   ├── ProductionHardeningProxyIT.java
+│   ├── SessionCookieIT.java
+│   ├── SessionCookieInsecureIT.java
+│   ├── TicketConcurrentSaveIT.java
+│   ├── TicketCreationFlowIT.java
+│   ├── TicketLifecycleFlowIT.java
+│   ├── TicketMessageFlowIT.java
+│   ├── UserCreationFlowIT.java
+│   └── UserEmailChangeFlowIT.java
 │
 ├── mapper/                                → Tests unitarios de mappers MapStruct
 │   ├── LabelMapperTest.java
@@ -237,31 +280,44 @@ src/test/java/com/femcoders/tico/
 │
 ├── repository/                            → Tests de repositorio (Spring Data JPA + H2)
 │   ├── ActivationTokenRepositoryTest.java
+│   ├── LabelListQueryCountTest.java
 │   ├── LabelRepositoryTest.java
 │   ├── NotificationRepositoryTest.java
+│   ├── NotificationUnreadPagingTest.java
+│   ├── TicketListQueryCountTest.java
 │   ├── TicketRepositoryTest.java
+│   ├── TicketSpecificationTest.java
 │   ├── UserRepositoryTest.java
 │   └── UsersMigrationTest.java
 │
 ├── scheduler/                             → Test del scheduler de limpieza de tokens caducados
 │   └── TokenCleanupSchedulerTest.java
 │
-├── security/                              → Tests del servicio JWT y los filtros de seguridad
+├── security/                              → Tests del servicio JWT, el gestor de autenticación y los filtros
+│   ├── CustomAuthenticationManagerTest.java
 │   ├── JwtTokenServiceTest.java
 │   └── filter/
 │       ├── JWTAuthenticationFilterTest.java
 │       └── JWTAuthorizationFilterTest.java
 │
-└── service/                               → Tests unitarios de servicios con Mockito
-    ├── ActivationServiceImplTest.java
-    ├── AuthServiceImplTest.java
-    ├── EmailServiceTest.java
-    ├── LabelServiceImplTest.java
-    ├── NotificationServiceImplTest.java
-    ├── RateLimiterServiceTest.java
-    ├── TicketMessageServiceImplTest.java
-    ├── TicketServiceImplTest.java
-    └── UserServiceImplTest.java
+├── service/                               → Tests unitarios de servicios con Mockito
+│   ├── ActivationServiceImplTest.java
+│   ├── AuthServiceImplTest.java
+│   ├── EmailBodyTest.java
+│   ├── EmailServiceTest.java
+│   ├── LabelServiceImplTest.java
+│   ├── NotificationServiceImplTest.java
+│   ├── RateLimiterServiceTest.java
+│   ├── TicketMessageServiceImplTest.java
+│   ├── TicketNotificationRulesTest.java
+│   ├── TicketServiceImplTest.java
+│   ├── TicketServiceListFiltersTest.java
+│   ├── UserServiceImplTest.java
+│   └── VerificationGateTest.java
+│
+└── utils/
+    ├── EmailMaskingUtilsTest.java
+    └── EmailTemplateBuilderTest.java
 ```
 
 </details>
@@ -300,22 +356,50 @@ cp .env.example .env
 ```
 
 ```env
+# Database (PostgreSQL)
 DB_URL=jdbc:postgresql://localhost:5432/tico
-DB_USERNAME=tu_usuario_postgres
-DB_PASSWORD=tu_contraseña_postgres
-JWT_SECRET=una_clave_aleatoria_de_al_menos_32_caracteres
-MAIL_USERNAME=tu_email@gmail.com
-MAIL_PASSWORD=tu_contraseña_de_aplicacion_gmail
-ADMIN_EMAIL=admin@tu-dominio.com
-ADMIN_NAME=Admin
-ADMIN_PASSWORD=una_contraseña_segura
+DB_USERNAME=example_db_user
+DB_PASSWORD=example-db-password-change-me
+
+# Auth (JWT)
+JWT_SECRET=example-jwt-secret-change-me-at-least-32-chars
+JWT_EXPIRATION=86400000
+
+# Mail (SMTP)
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USERNAME=example-sender@example.com
+MAIL_PASSWORD=example-mail-password-change-me
+MAIL_FROM=noreply@example.com
+
+# Primer admin (opcional; solo se crea si no existe ningún admin)
+ADMIN_EMAIL=admin@example.com
+ADMIN_NAME=Example Admin
+ADMIN_PASSWORD=example-admin-password-change-me
+
+# Frontend
+FRONTEND_URL=http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+
+# Server (opcional; Render inyecta PORT automáticamente; solo necesario en local si quieres forzarlo)
+PORT=8080
 ```
+
+El bloque es idéntico a `.env.example`. **Obligatorias** (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Todos los valores del ejemplo son falsos: sustitúyelos por los tuyos. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
 
 4. **Iniciar la aplicación**
 
 ```bash
 ./mvnw spring-boot:run
 ```
+
+Esta ejecución usa la configuración base, pensada para producción: exige STARTTLS al servidor SMTP, la cookie de sesión es `__Host-tico_session` (`Secure`) y Swagger está desactivado. Para desarrollo local, arranca con el perfil `dev`:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+El perfil `dev` usa un servidor de correo local en el puerto 1025 sin autenticación ni STARTTLS (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME` y `MAIL_PASSWORD` se ignoran), la cookie de sesión `tico_session` sin `Secure` y activa Swagger. El perfil se elige con este flag, no con una entrada en `.env`.
 
 Las tablas se crean automáticamente al iniciar: Flyway aplica las migraciones de
 `src/main/resources/db/migration/` y Hibernate solo valida que las entidades coincidan con
@@ -330,8 +414,9 @@ no se modifica nada, hay que corregirlos a mano.
 `V6` añade reglas de integridad. Si los datos existentes ya rompen una, el arranque falla con
 un mensaje `V6 stopped: ...` que indica las filas afectadas: no se borra nada, hay que
 corregirlas a mano y volver a arrancar.
+
 La API estará disponible en `http://localhost:8080`.
-La documentación Swagger estará en `http://localhost:8080/swagger-ui.html` (solo con el perfil `dev`; en producción está desactivada).
+La documentación Swagger estará en `http://localhost:8080/swagger-ui.html` (solo con el perfil `dev`, ver arriba; en la ejecución base y en producción está desactivada).
 
 ### Ejecutar los tests
 
@@ -339,13 +424,13 @@ La documentación Swagger estará en `http://localhost:8080/swagger-ui.html` (so
 ./mvnw test
 ```
 
-`PostgresMigrationIT`, `PostgresV6MigrationIT` y `PostgresV8MigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
+`PostgresMigrationIT`, `PostgresV6MigrationIT`, `PostgresV8MigrationIT`, `PostgresTicketSortIT` y `ActivationMigrationIT` necesitan **Docker en ejecución**: levantan un PostgreSQL real con Testcontainers. Sin Docker, esos tests fallan. Para saltarlos (así lo hace la software factory, que no tiene Docker): `./mvnw verify -DexcludedGroups=docker`.
 
 ---
 
 ## 🧪 Tests
 
-El proyecto cuenta con **42 clases de test** organizadas en cinco niveles:
+El proyecto cuenta con varias decenas de clases de test (`*Test.java` y `*IT.java`) organizadas en estos niveles:
 
 | Nivel            | Herramientas                               | Qué prueban                                                    |
 | ---------------- | ------------------------------------------ | -------------------------------------------------------------- |
@@ -358,7 +443,7 @@ El proyecto cuenta con **42 clases de test** organizadas en cinco niveles:
 
 ### Tests de integración
 
-Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT` y `PostgresV6MigrationIT`, que usan PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
+Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, `PostgresV6MigrationIT`, `PostgresV8MigrationIT`, `PostgresTicketSortIT` y `ActivationMigrationIT`, que usan PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -370,12 +455,25 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `TicketCreationFlowIT`     | Ticket creado correctamente devuelve 201, se persiste en BD y el campo `emailSubject` comienza por `[TICO-`; sin autenticación → 401; título vacío o demasiado corto → 400 |
 | `TicketLifecycleFlowIT`    | Ciclo completo: EMPLOYEE crea (OPEN) → ADMIN asigna (pasa automáticamente a IN_PROGRESS) → ADMIN cierra con mensaje (CLOSED, `closedAt` registrado) → un segundo cierre devuelve 409 → EMPLOYEE reabre (vuelve a IN_PROGRESS); EMPLOYEE no puede asignar ni cerrar (403) |
 | `TicketMessageFlowIT`      | Admin asignado y empleado propietario pueden intercambiar mensajes y ambos quedan persistidos; otro empleado recibe 403; admin no asignado al ticket recibe 400; sin autenticación → 401; usuario sin rol (ni admin ni creador) recibe 403 al leer y al escribir |
-| `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado → 500 |
+| `LabelCreationFlowIT`      | ADMIN crea etiqueta y se persiste activa con el color correcto; EMPLOYEE recibe 403; sin autenticación → 401; formato de color inválido → 400; nombre duplicado (también si solo difiere en mayúsculas) → 409 sin guardar nada |
 | `EmailFailureLoggingIT`    | Sin `@Transactional` (el email sale tras el commit): si el servidor de correo falla, reenvío y reseteo devuelven 200, guardan el token (el reseteo invalida los anteriores) y el error se registra una vez con el id de usuario y sin el email; si el servidor se bloquea, la respuesta no espera; si la transacción hace rollback no se envía nada |
 | `PostgresMigrationIT`      | Con Docker, aplica todos los scripts de `db/migration` con Flyway a un PostgreSQL 16 vacío (historial con todos los scripts en éxito), comprueba que las columnas `users.deactivated`, `users.session_version` y `tickets.version` (`bigint`, NOT NULL, por defecto 0) existen y que un ticket insertado sin `version` queda con 0 y que el contexto arranca con `ddl-auto=validate` |
 | `PostgresV6MigrationIT`    | Con Docker, actualiza una base de datos en V5 a la última versión: conserva las filas, crea los índices, rechaza mensajes sin ticket o destinatario, el borrado de un ticket o usuario con mensajes, roles duplicados y etiquetas que solo difieren en mayúsculas; si los datos ya rompen una regla, la migración falla con un mensaje claro sin borrar nada |
 | `PostgresV8MigrationIT`    | Con Docker, con dos emails que solo difieren en mayúsculas, `V8` falla nombrándolos y conserva las dos filas |
 | `UserEmailChangeFlowIT`    | Al cambiar el email de un usuario, sus sesiones abiertas dejan de valer (401), aunque el email antiguo se asigne a otra persona |
+| `DuplicateConflictFlowIT`  | Crear o renombrar una etiqueta con un nombre ya usado, y crear o editar un usuario con el email de otro, devuelve 409 sin cambiar nada; conservar el propio nombre o email da 200; editar un usuario inexistente da 404 |
+| `PasswordLengthFlowIT`     | Una contraseña de más de 72 bytes en UTF-8 se rechaza con 400 en activación y reseteo, sin consumir el código ni sumar un intento fallido; 72 bytes exactos se aceptan; en el login solo falla como credenciales incorrectas |
+| `LastActiveAdminIT`        | Dos admins que se desactivan a la vez dejan siempre un admin activo; quitar el rol ADMIN al último admin activo se rechaza y conserva el rol |
+| `AssignVsDemotionIT`       | Asignar un ticket y quitar el rol ADMIN a la vez nunca deja un ticket abierto asignado a un usuario sin rol ADMIN |
+| `TicketConcurrentSaveIT`   | Sin `@Transactional`: si un compañero guarda un cambio entre la lectura y el guardado, la segunda escritura devuelve 409 y se conserva el primer cambio |
+| `AdminInitializerIT`       | Con `ADMIN_*` configurados, se crea el primer administrador al arrancar y puede hacer login |
+| `SessionCookieInsecureIT`  | Con `app.session.cookie.secure=false` la cookie de sesión no lleva el atributo `Secure` |
+| `ProductionHardeningIT`    | Con la configuración base (sin perfil `dev`): STARTTLS obligatorio para el correo, y la documentación de la API (`/v3/api-docs`, Swagger) no se sirve ni a anónimos ni a autenticados |
+| `ProductionHardeningDevIT` | Con el perfil `dev`: el correo no exige STARTTLS y la documentación de la API se sirve a anónimos |
+| `ProductionHardeningProxyIT` | Detrás de un proxy: envía HSTS si `X-Forwarded-Proto` indica HTTPS, limita el login por la IP reenviada e ignora una cabecera `Forwarded` falsificada |
+| `ApiDocsCompletenessDevIT` | Con el perfil `dev`: todas las operaciones de los controladores aparecen en OpenAPI con resumen, respuestas descritas y los códigos de éxito y error reales |
+| `ActivationMigrationIT`    | Con Docker, un código de activación antiguo en claro (6 caracteres) migrado por `V7` se trata como un token desconocido y los códigos nuevos se guardan con hash |
+| `PostgresTicketSortIT`     | Con Docker, la ordenación de tickets por prioridad y por etiquetas funciona en PostgreSQL real |
 
 ### Límite de intentos (rate limit)
 
@@ -562,10 +660,10 @@ La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada e
 
 | Método | Endpoint                             | Acceso      | Descripción                            |
 | ------ | ------------------------------------ | ----------- | -------------------------------------- |
-| POST   | `/api/tickets`                       | EMPLOYEE+   | Crear un nuevo ticket (`labelIds` obligatorio: al menos una etiqueta activa; 400 si alguna etiqueta no existe o está inactiva) |
+| POST   | `/api/tickets`                       | Autenticado | Crear un nuevo ticket (`labelIds` obligatorio: al menos una etiqueta activa; 400 si alguna etiqueta no existe o está inactiva) |
 | GET    | `/api/tickets`                       | ADMIN       | Listar todos los tickets (paginado). Filtros opcionales: `status` (admite varios valores separados por coma, p. ej. `OPEN,IN_PROGRESS`), `unassigned` (`true` = solo sin asignar), `priority`, `labelId`, `assigneeId`, `search` (título, sin distinguir mayúsculas, o ID del ticket: `12`, `TICO-12` o `TIC-12`); admite `page`, `size`, `sort` (`priority` y `status` se ordenan por orden de negocio: LOW→CRITICAL, OPEN→CLOSED). |
-| GET    | `/api/tickets/my-tickets`            | EMPLOYEE    | Mis tickets (paginado). Filtros opcionales: `status` (admite varios valores separados por coma, p. ej. `OPEN,IN_PROGRESS`), `unassigned` (`true` = solo sin asignar), `priority`, `labelId`, `assigneeId`, `search` (título, sin distinguir mayúsculas, o ID del ticket: `12`, `TICO-12` o `TIC-12`); admite `page`, `size`, `sort` (`priority` y `status` se ordenan por orden de negocio: LOW→CRITICAL, OPEN→CLOSED). |
-| GET    | `/api/tickets/assigned`              | ADMIN       | Tickets asignados al admin autenticado. Filtros opcionales: `status` (admite varios valores separados por coma, p. ej. `OPEN,IN_PROGRESS`), `unassigned` (`true` = solo sin asignar), `priority`, `labelId`, `assigneeId`, `search` (título, sin distinguir mayúsculas, o ID del ticket: `12`, `TICO-12` o `TIC-12`); admite `page`, `size`, `sort` (`priority` y `status` se ordenan por orden de negocio: LOW→CRITICAL, OPEN→CLOSED). |
+| GET    | `/api/tickets/my-tickets`            | Autenticado | Tickets creados por el usuario autenticado (paginado). Filtros opcionales: `status` (admite varios valores separados por coma, p. ej. `OPEN,IN_PROGRESS`), `unassigned` (`true` = solo sin asignar), `priority`, `labelId`, `assigneeId`, `search` (título, sin distinguir mayúsculas, o ID del ticket: `12`, `TICO-12` o `TIC-12`); admite `page`, `size`, `sort` (`priority` y `status` se ordenan por orden de negocio: LOW→CRITICAL, OPEN→CLOSED). |
+| GET    | `/api/tickets/assigned`              | Autenticado | Tickets asignados al usuario autenticado (solo un admin puede tener tickets asignados). Filtros opcionales: `status` (admite varios valores separados por coma, p. ej. `OPEN,IN_PROGRESS`), `unassigned` (`true` = solo sin asignar), `priority`, `labelId`, `assigneeId`, `search` (título, sin distinguir mayúsculas, o ID del ticket: `12`, `TICO-12` o `TIC-12`); admite `page`, `size`, `sort` (`priority` y `status` se ordenan por orden de negocio: LOW→CRITICAL, OPEN→CLOSED). |
 | GET    | `/api/tickets/{id}/detail`           | Autenticado | Obtener detalle de un ticket           |
 | PATCH  | `/api/tickets/{id}/assign-admin`     | ADMIN       | Asignar admin (solo admins activos, si no 400; `version` opcional en el body; 409 si está desfasada) |
 | PATCH  | `/api/tickets/{id}/priority`         | ADMIN       | Cambiar prioridad (`version` opcional en el body; 409 si está desfasada; 409 si el ticket está cerrado) |
@@ -588,8 +686,8 @@ La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada e
 | ------ | ----------------------------- | ----------- | ------------------------------------- |
 | POST   | `/api/labels`                 | ADMIN       | Crear etiqueta                        |
 | GET    | `/api/labels`                 | Autenticado | Listar todas las etiquetas (paginado) |
-| GET    | `/api/labels/active`          | Autenticado | Listar etiquetas activas              |
-| GET    | `/api/labels/filter?name=...` | Autenticado | Buscar etiquetas por nombre           |
+| GET    | `/api/labels/active`          | Autenticado | Listar etiquetas activas (sin paginar) |
+| GET    | `/api/labels/filter?name=...` | Autenticado | Buscar etiquetas por nombre (paginado) |
 | PUT    | `/api/labels/{id}`            | ADMIN       | Editar etiqueta                       |
 | PATCH  | `/api/labels/{id}/deactivate` | ADMIN       | Desactivar etiqueta                   |
 | PATCH  | `/api/labels/{id}/activate`   | ADMIN       | Activar etiqueta                      |
@@ -600,7 +698,7 @@ La prueba es un HMAC del JWT de la sesión con `JWT_SECRET`: no se guarda nada e
 | ------ | ------------------------ | ------------------------------------------------------------------- |
 | POST   | `/api/users`             | Crear usuario (empleado). Responde 201 con los campos del usuario más `activationEmailSent` y `message` (`null` si el email de activación se envió; si falló, `false` y "Usuario creado, pero no se ha podido enviar el email de activación.") |
 | GET    | `/api/users`             | Listar todos los usuarios (paginado)                                |
-| GET    | `/api/users/admins`      | Listar todos los administradores                                    |
+| GET    | `/api/users/admins`      | Listar todos los administradores (paginado)                         |
 | GET    | `/api/users/{id}`        | Obtener usuario por ID                                              |
 | PUT    | `/api/users/{id}`        | Editar usuario. Quitar el rol ADMIN se rechaza (409) mientras tenga tickets abiertos asignados; reasígnalos antes con `assign-admin` |
 | PATCH  | `/api/users/{id}/active` | Activar / desactivar usuario (con reasignación opcional de tickets) |
