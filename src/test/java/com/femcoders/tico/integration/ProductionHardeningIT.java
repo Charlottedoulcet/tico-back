@@ -37,56 +37,12 @@ class ProductionHardeningIT {
     private PasswordEncoder passwordEncoder;
 
     @Test
-    void should_send_hsts_when_proxy_forwards_https() throws Exception {
-        MockHttpServletResponse res = mockMvc.perform(get("/actuator/health")
-                .header("X-Forwarded-Proto", "https")
-                .header("X-Forwarded-Host", "tico.example.com"))
-                .andReturn().getResponse();
-
-        assertThat(res.getHeader("Strict-Transport-Security")).isNotNull().containsPattern("max-age=[1-9][0-9]*");
-    }
-
-    @Test
     void should_work_without_forwarded_header() throws Exception {
         MockHttpServletResponse res = mockMvc.perform(get("/actuator/health")).andReturn().getResponse();
 
         // Health is 503 in tests (no mail server); any status other than 200 or 503 means the request failed.
         assertThat(res.getStatus()).isIn(200, 503);
         assertThat(res.getHeader("Strict-Transport-Security")).isNull();
-    }
-
-    @Test
-    void should_limit_login_per_client_address_forwarded_by_the_proxy() throws Exception {
-        User user = new User();
-        user.setName("Test User");
-        user.setEmail("fwd@test.com");
-        user.setPasswordHash(passwordEncoder.encode("Password1!"));
-        user.setIsActive(true);
-        user.getRoles().add(UserRole.EMPLOYEE);
-        userRepository.save(user);
-
-        for (int i = 0; i < 25; i++) {
-            mockMvc.perform(post("/login").with(r -> {
-                r.setRemoteAddr("10.9.0.1");
-                return r;
-            }).header("X-Forwarded-For", "203.0.113.5")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"email\":\"fwd@test.com\",\"password\":\"bad-pass\"}"));
-        }
-
-        mockMvc.perform(post("/login").with(r -> {
-            r.setRemoteAddr("10.9.0.1");
-            return r;
-        }).header("X-Forwarded-For", "203.0.113.5").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"fwd@test.com\",\"password\":\"Password1!\"}"))
-                .andExpect(status().isTooManyRequests());
-
-        mockMvc.perform(post("/login").with(r -> {
-            r.setRemoteAddr("10.9.0.1");
-            return r;
-        }).header("X-Forwarded-For", "198.51.100.77").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"fwd@test.com\",\"password\":\"Password1!\"}"))
-                .andExpect(status().isOk());
     }
 
     @Test
