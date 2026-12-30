@@ -363,6 +363,10 @@ Las líneas `ADMIN_*` vienen comentadas: sin ellas (y con `DEMO_MODE=false`) no 
 
    ⚠️ Es solo para uso local (los puertos se publican solo en `127.0.0.1`): no actives `DEMO_MODE` en un despliegue accesible desde Internet. Si configuras `ADMIN_*`, tu admin se crea igualmente y convive con el admin de demo. Pon `DEMO_MODE=false` en `.env` para no crear datos de demostración.
 
+   🔒 **`DEMO_MODE=false` solo evita crear los datos en el futuro: no borra las cuentas de demo que ya existan en la base de datos.** Quien conozca la contraseña pública `demo1234` seguiría pudiendo entrar como `demo-admin@example.com` (ADMIN). Antes de exponer una base de datos que haya arrancado alguna vez con el modo demo (en un servidor, en Render, etc.), haz una de estas dos cosas:
+   - **Recomendado, si no necesitas conservar los datos:** descarta la base de datos local con `docker compose down -v` (borra el volumen) y arranca de nuevo con `DEMO_MODE=false` y tus `ADMIN_*`.
+   - **Si debes conservar los datos:** entra con un admin propio (créalo antes con `ADMIN_*` en una base vacía, o conserva uno que ya tengas) y desactiva las tres cuentas de demo con `PATCH /api/users/{id}/active` (reasigna antes sus tickets abiertos si hace falta). Comprueba después que `POST /login` con `demo1234` ya no funciona para ninguna de ellas.
+
 4. **Arrancar todo**
 
 ```bash
@@ -515,6 +519,7 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `AdminInitializerIT`       | Con `ADMIN_*` configurados, se crea el primer administrador al arrancar y puede hacer login |
 | `DemoDataInitializerIT`    | Con `DEMO_MODE` activo se crean 1 admin y 2 empleados que hacen login con `demo1234`, etiquetas, tickets de todos los estados y mensajes; un segundo arranque no duplica nada |
 | `DemoDataWithAdminIT`      | Con `DEMO_MODE` y `ADMIN_*` conviven ambos admins y ambos hacen login; el admin existente no cambia |
+| `DemoDataPartialStateIT`   | Con un admin ya existente se añaden los datos de demo una sola vez sin tocar al admin; si ya existe cualquiera de los emails de demo no se crea nada; una etiqueta de demo ya existente se reutiliza sin cambios |
 | `DemoModeDisabledIT`       | Sin `DEMO_MODE` no se crea ningún dato de demo; valores por defecto en `application.properties` y `compose.yaml` |
 | `SessionCookieInsecureIT`  | Con `app.session.cookie.secure=false` la cookie de sesión no lleva el atributo `Secure` |
 | `ProductionHardeningIT`    | Con la configuración base (sin perfil `dev`): STARTTLS obligatorio para el correo, y la documentación de la API (`/v3/api-docs`, Swagger) no se sirve ni a anónimos ni a autenticados |
@@ -556,7 +561,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
    | `DB_URL` | Página de la base de datos `tico-db` → *Internal Database URL*. Cambia el prefijo `postgres://` por `jdbc:postgresql://` (deja host, puerto y nombre de BD tal cual, sin usuario/contraseña en la URL) |
    | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (p.ej. una contraseña de aplicación de Gmail). En producción el servidor SMTP debe ofrecer STARTTLS; si no, el correo no se envía |
    | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | Datos del primer admin; solo se crea si la base de datos no tiene ningún admin |
-   | `DEMO_MODE` | Opcional, solo uso local. `true` crea las cuentas de demo (`demo-admin@example.com`, `ana@example.com`, `luis@example.com`, contraseña pública `demo1234`) y datos de ejemplo; por defecto `false` (en Compose, `true`). No lo actives en Render |
+   | `DEMO_MODE` | Opcional, solo uso local. `true` crea las cuentas de demo (`demo-admin@example.com`, `ana@example.com`, `luis@example.com`, contraseña pública `demo1234`) y datos de ejemplo; por defecto `false` (en Compose, `true`). No lo actives en Render; desactivarlo después no borra las cuentas ya creadas (ver el aviso del primer arranque) |
    | `MAIL_FROM` | Email remitente de las notificaciones |
    | `FRONTEND_URL` y `CORS_ALLOWED_ORIGINS` | URL pública que Render asigna a `tico-frontend`, p.ej. `https://tico-frontend.onrender.com` |
    | `VITE_API_URL` (en el servicio `tico-frontend`) | URL pública que Render asigna a `tico-backend`, p.ej. `https://tico-backend.onrender.com` |
