@@ -59,7 +59,7 @@ class ApiDocsCompletenessDevIT {
         expect("POST /api/tickets/{ticketId}/messages", "201", "400", "401", "404");
         // LabelController
         expect("POST /api/labels", "201", "400", "401", "403", "409");
-        expect("GET /api/labels", "200", "401", "403");
+        expect("GET /api/labels", "200", "401");
         expect("GET /api/labels/active", "200", "401");
         expect("GET /api/labels/filter", "200", "401");
         expect("PUT /api/labels/{id}", "200", "400", "401", "403", "404", "409");

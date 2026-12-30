@@ -68,12 +68,18 @@ public class AuthController {
     return new CsrfResponse(CsrfFilter.HEADER_NAME, jwtTokenService.csrfToken(sessionToken));
   }
 
+  @Operation(summary = "Solicita el código para restablecer la contraseña")
+  @ApiResponse(responseCode = "200", description = "Solicitud procesada")
+  @ApiResponse(responseCode = "400", description = "Datos no válidos")
   @PostMapping("/password/request")
   public ResponseEntity<Void> requestReset(@Valid @RequestBody ResetPasswordRequest dto) {
     authService.requestReset(dto.email());
     return ResponseEntity.ok().build();
   }
 
+  @Operation(summary = "Confirma el restablecimiento de contraseña con el código")
+  @ApiResponse(responseCode = "200", description = "Contraseña restablecida")
+  @ApiResponse(responseCode = "400", description = "Datos de confirmación no válidos")
   @PostMapping("/password/confirm")
   public ResponseEntity<Void> confirmReset(@Valid @RequestBody ResetPasswordConfirmRequest dto) {
     verificationGate.run(() -> authService.confirmReset(dto));

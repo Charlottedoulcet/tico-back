@@ -17,6 +17,8 @@ import com.femcoders.tico.dto.request.TicketMessageRequest;
 import com.femcoders.tico.dto.response.TicketMessageResponse;
 import com.femcoders.tico.service.TicketMessageService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 
 @RestController
@@ -29,6 +31,11 @@ public class TicketMessageController {
         this.ticketMessageService = ticketMessageService;
     }
 
+    @Operation(summary = "Lista los mensajes de un ticket")
+    @ApiResponse(responseCode = "200", description = "Página de mensajes")
+    @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
+    @ApiResponse(responseCode = "403", description = "No tienes acceso a los mensajes de este ticket")
+    @ApiResponse(responseCode = "404", description = "Ticket no encontrado")
     @GetMapping
     public ResponseEntity<Page<TicketMessageResponse>> getMessages(
             @PathVariable Long ticketId,
@@ -36,6 +43,12 @@ public class TicketMessageController {
         return ResponseEntity.ok(ticketMessageService.getMessagesByTicketId(ticketId, pageable));
     }
 
+    @Operation(summary = "Añade un mensaje a un ticket")
+    @ApiResponse(responseCode = "201", description = "Mensaje creado")
+    @ApiResponse(responseCode = "400", description = "Datos no válidos o el usuario no es el admin asignado")
+    @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
+    @ApiResponse(responseCode = "403", description = "Solo el creador del ticket puede responder en él")
+    @ApiResponse(responseCode = "404", description = "Ticket no encontrado")
     @PostMapping
     public ResponseEntity<TicketMessageResponse> createMessage(
             @PathVariable Long ticketId,
