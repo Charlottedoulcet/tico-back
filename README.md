@@ -347,7 +347,7 @@ cd tico-back
 cp .env.example .env
 ```
 
-El archivo de ejemplo trae valores falsos que funcionan en local, pero el `JWT_SECRET` de ejemplo es público: quien lo conozca podría firmar tokens válidos. Sustitúyelo por uno propio y único **antes del primer arranque** (por ejemplo, genera uno con `openssl rand -hex 32` y pégalo en `JWT_SECRET` dentro de `.env`). Sin `.env` (o sin `JWT_SECRET`), `docker compose` falla y nombra la variable que falta.
+El archivo de ejemplo trae valores falsos para la base de datos, pero **no trae** `JWT_SECRET` ni `MAILPIT_PASSWORD`: ábrelo y rellénalos con valores propios y únicos **antes del primer arranque**. Así nadie más puede firmar tokens válidos ni leer los correos de Mailpit (que incluyen los códigos de recuperación de contraseña). Para el secreto JWT (mínimo 32 caracteres) puedes generar uno con `openssl rand -hex 32`. Si falta alguno (o no hay `.env`), `docker compose` falla y nombra la variable que falta.
 
 3. **Configurar el primer admin (antes del primer arranque)**
 
@@ -366,7 +366,7 @@ Cuando termine de arrancar, abre:
 | Front | http://localhost:5173 |
 | API | http://localhost:8080 |
 | Swagger | http://localhost:8080/swagger-ui.html |
-| Mailpit (correos enviados) | http://localhost:8025 |
+| Mailpit (correos enviados) | http://localhost:8025 (usuario `MAILPIT_USER` y contraseña `MAILPIT_PASSWORD` de tu `.env`) |
 
 Todos los puertos se publican solo en `127.0.0.1` y PostgreSQL no se expone. Compose arranca el back con el perfil `dev`: la cookie de sesión `tico_session` va sin `Secure` (funciona en `http://localhost`), Swagger está activado y los correos (activación de cuenta, recuperar contraseña) no salen a Internet: se ven en Mailpit.
 
@@ -383,9 +383,9 @@ DB_PASSWORD=fake-local-db-password
 # Solo para arrancar sin Docker (./mvnw spring-boot:run); Compose no lo usa.
 DB_URL=jdbc:postgresql://localhost:5432/tico
 
-# Auth (JWT). Valor falso y público, solo para probar (mínimo 32 caracteres).
-# Cámbialo por uno propio y único antes del primer arranque: openssl rand -hex 32
-JWT_SECRET=fake-local-jwt-secret-not-for-production-0123456789
+# Auth (JWT). Obligatorio y sin valor de ejemplo: genera uno propio y único (mínimo 32 caracteres)
+# antes del primer arranque, por ejemplo con: openssl rand -hex 32
+JWT_SECRET=
 JWT_EXPIRATION=86400000
 
 # Mail (SMTP). Compose NO lo usa (el perfil dev usa Mailpit); solo para arrancar sin Docker o en Render.
@@ -401,6 +401,11 @@ MAIL_FROM=noreply@example.com
 # ADMIN_NAME=Example Admin
 # ADMIN_PASSWORD=example-admin-password-change-me
 
+# Mailpit (solo Compose): acceso a su web en http://localhost:8025.
+# Usuario fijo de ejemplo; la contraseña es obligatoria y sin valor de ejemplo: pon una propia.
+MAILPIT_USER=tico
+MAILPIT_PASSWORD=
+
 # Frontend. Compose NO lo usa (fija estos mismos valores); solo para arrancar sin Docker.
 FRONTEND_URL=http://localhost:5173
 CORS_ALLOWED_ORIGINS=http://localhost:5173
@@ -409,7 +414,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:5173
 # PORT=8080
 ```
 
-Este bloque es el contenido de `.env.example`. Compose usa `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION` y `ADMIN_*`; el resto (`DB_URL`, `MAIL_*`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `PORT`) no lo usa (Compose fija sus propios valores) y solo sirve para arrancar sin Docker o en Render. **Obligatorias** sin Docker (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Los valores del ejemplo son falsos: sustitúyelos por los tuyos si despliegas en otro sitio. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
+Este bloque es el contenido de `.env.example`. Compose usa `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAILPIT_USER`, `MAILPIT_PASSWORD` y `ADMIN_*`; el resto (`DB_URL`, `MAIL_*`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `PORT`) no lo usa (Compose fija sus propios valores) y solo sirve para arrancar sin Docker o en Render. **Obligatorias** sin Docker (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Los valores del ejemplo son falsos: sustitúyelos por los tuyos si despliegas en otro sitio. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
 
 ### Alternativa: arranque manual (sin Docker)
 
