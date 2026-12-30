@@ -27,6 +27,10 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.mapstruct.factory.Mappers;
 import com.femcoders.tico.dto.request.TicketMessageRequest;
 import com.femcoders.tico.dto.response.TicketMessageResponse;
 import com.femcoders.tico.entity.Ticket;
@@ -110,8 +114,29 @@ class TicketMessageServiceImplTest {
         message.setAuthor(employee);
 
         response = new TicketMessageResponse(100L, 10L, "Employee User", "Test content", false, null, null);
-        request = new TicketMessageRequest(10L, "Test content", null);
+        request = requestWith(null);
         pageable = PageRequest.of(0, 10);
+    }
+
+    private static TicketMessageRequest requestWith(Long recipientId) {
+        try {
+            String json = "{\"ticketId\":10,\"content\":\"Test content\""
+                    + (recipientId == null ? "" : ",\"recipientId\":" + recipientId) + "}";
+            // Same setting as the Spring Boot default: unknown client properties are ignored.
+            return new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(json, TicketMessageRequest.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private User dualRoleUser(Long id) {
+        User u = new User();
+        u.setId(id);
+        u.setName("Dual Role");
+        u.setEmail("dual@test.com");
+        u.setRoles(Set.of(UserRole.ADMIN, UserRole.EMPLOYEE));
+        return u;
     }
 
     @Nested
@@ -165,13 +190,89 @@ class TicketMessageServiceImplTest {
                     .isInstanceOf(ForbiddenActionException.class)
                     .hasMessageContaining("No tienes acceso");
         }
+
+        @Test
+        void should_return_messages_when_user_with_admin_and_employee_roles_reads_them_of_another_user() {
+            when(authService.getAuthenticatedUser()).thenReturn(dualRoleUser(60L));
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageRepository
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(10L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(message)));
+            when(ticketMessageMapper.toResponseDTO(message)).thenReturn(response);
+
+            assertThat(service.getMessagesByTicketId(10L, pageable).getContent()).containsExactly(response);
+        }
+    }
+
+    @Nested
+    class DenyWithoutAdminOrCreator {
+
+        private User roleless() {
+            User u = new User();
+            u.setId(50L);
+            u.setName("No Role");
+            u.setEmail("norole@test.com");
+            u.setRoles(Set.of());
+            return u;
+        }
+
+        @Test
+        void should_throw_forbidden_and_return_nothing_when_user_without_role_reads_messages() {
+            when(authService.getAuthenticatedUser()).thenReturn(roleless());
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.getMessagesByTicketId(10L, pageable))
+                    .isInstanceOf(ForbiddenActionException.class)
+                    .hasMessageContaining("No tienes acceso");
+
+            verify(ticketMessageRepository, never())
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(any(), any());
+        }
+
+        @Test
+        void should_throw_forbidden_and_save_nothing_when_user_without_role_posts_message() {
+            when(authService.getAuthenticatedUser()).thenReturn(roleless());
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.createMessage(10L, request))
+                    .isInstanceOf(ForbiddenActionException.class)
+                    .hasMessageContaining("Solo el creador del ticket");
+
+            verify(ticketMessageRepository, never()).save(any());
+            verify(eventPublisher, never()).publishEvent(any());
+            verify(notificationService, never()).create(any(), any(), any(), any());
+        }
+
+        @Test
+        void should_throw_forbidden_when_user_with_other_role_reads_messages_of_another_user() {
+            User other = roleless();
+            other.setRoles(Set.of(UserRole.EMPLOYEE));
+            ticket.setCreatedBy(otherEmployee);
+            when(authService.getAuthenticatedUser()).thenReturn(other);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.getMessagesByTicketId(10L, pageable))
+                    .isInstanceOf(ForbiddenActionException.class);
+        }
+
+        @Test
+        void should_return_messages_when_admin_who_is_not_creator_reads_them() {
+            when(authService.getAuthenticatedUser()).thenReturn(otherAdmin);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageRepository
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(10L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(message)));
+            when(ticketMessageMapper.toResponseDTO(message)).thenReturn(response);
+
+            assertThat(service.getMessagesByTicketId(10L, pageable).getContent()).containsExactly(response);
+        }
     }
 
     @Nested
     class CreateMessage {
 
         @Test
-        void assignedAdminReplies_publishesEmailEventAndNotifiesCreator() {
+        void should_publish_email_event_and_notify_creator_when_assigned_admin_replies() {
             when(authService.getAuthenticatedUser()).thenReturn(admin);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
@@ -188,6 +289,7 @@ class TicketMessageServiceImplTest {
             assertThat(event.type()).isEqualTo("NEW_MESSAGE");
             assertThat(event.toEmail()).isEqualTo(employee.getEmail());
             assertThat(event.emailSubject()).isEqualTo(ticket.getEmailSubject());
+            assertThat(event.ticketId()).isEqualTo(ticket.getId());
 
             verify(notificationService).create(
                     eq(ticket.getId()), eq(admin), eq(employee.getId()), anyString());
@@ -210,7 +312,7 @@ class TicketMessageServiceImplTest {
         }
 
         @Test
-        void employeeCreatorRepliesWithAssignedAdmin_notifiesAssignedAdmin() {
+        void should_notify_assigned_admin_when_creator_replies_on_ticket_with_assigned_admin() {
             when(authService.getAuthenticatedUser()).thenReturn(employee);
             when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
             when(ticketMessageMapper.toEntity(request)).thenReturn(message);
@@ -258,6 +360,27 @@ class TicketMessageServiceImplTest {
         }
 
         @Test
+        void should_save_message_with_null_recipient_when_request_contains_recipient_id() {
+            TicketMessageServiceImpl realMapperService = new TicketMessageServiceImpl(
+                    ticketMessageRepository, Mappers.getMapper(TicketMessageMapper.class),
+                    ticketRepository, eventPublisher, authService, notificationService);
+            when(authService.getAuthenticatedUser()).thenReturn(admin);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageRepository.save(any(TicketMessage.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            realMapperService.createMessage(10L, requestWith(otherEmployee.getId()));
+
+            ArgumentCaptor<TicketMessage> captor = ArgumentCaptor.forClass(TicketMessage.class);
+            verify(ticketMessageRepository).save(captor.capture());
+            assertThat(captor.getValue().getRecipientId()).isNull();
+            verify(notificationService).create(
+                    eq(ticket.getId()), eq(admin), eq(employee.getId()), anyString());
+            verify(notificationService, never()).create(
+                    any(), any(), eq(otherEmployee.getId()), any());
+        }
+
+        @Test
         void ticketNotFound_throwsResourceNotFoundException() {
             when(authService.getAuthenticatedUser()).thenReturn(employee);
             when(ticketRepository.findById(99L)).thenReturn(Optional.empty());
@@ -290,6 +413,50 @@ class TicketMessageServiceImplTest {
                     .hasMessageContaining("Solo el admin asignado");
 
             verify(ticketMessageRepository, never()).save(any());
+        }
+
+        @Test
+        void should_save_message_and_notify_creator_when_assigned_user_with_admin_and_employee_roles_replies() {
+            User dual = dualRoleUser(60L);
+            ticket.setAssignedTo(dual);
+            when(authService.getAuthenticatedUser()).thenReturn(dual);
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageMapper.toEntity(request)).thenReturn(message);
+            when(ticketMessageRepository.save(message)).thenReturn(message);
+            when(ticketMessageMapper.toResponseDTO(message)).thenReturn(response);
+
+            assertThat(service.createMessage(10L, request)).isEqualTo(response);
+
+            verify(ticketMessageRepository).save(message);
+            verify(notificationService).create(
+                    eq(ticket.getId()), eq(dual), eq(employee.getId()), anyString());
+        }
+
+        @Test
+        void should_throw_bad_request_when_user_with_admin_and_employee_roles_is_not_the_assigned_admin() {
+            when(authService.getAuthenticatedUser()).thenReturn(dualRoleUser(60L));
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+
+            assertThatThrownBy(() -> service.createMessage(10L, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .hasMessageContaining("Solo el admin asignado");
+
+            verify(ticketMessageRepository, never()).save(any());
+        }
+
+        @Test
+        void should_save_message_when_user_with_admin_and_employee_roles_writes_on_unassigned_ticket() {
+            ticket.setAssignedTo(null);
+            when(authService.getAuthenticatedUser()).thenReturn(dualRoleUser(60L));
+            when(ticketRepository.findById(10L)).thenReturn(Optional.of(ticket));
+            when(ticketMessageMapper.toEntity(request)).thenReturn(message);
+            when(ticketMessageRepository.save(message)).thenReturn(message);
+            when(ticketMessageMapper.toResponseDTO(message)).thenReturn(response);
+
+            assertThat(service.createMessage(10L, request)).isEqualTo(response);
+
+            verify(ticketMessageRepository).save(message);
+            verify(notificationService, never()).create(any(), any(), any(), any());
         }
     }
 }

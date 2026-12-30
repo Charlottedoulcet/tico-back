@@ -12,6 +12,7 @@
     ACT_CHK -->|Sí| ROL{Rol del usuario?}
     ROL -->|Empleado| EMP_DASH
     ROL -->|Admin| ADM_DASH
+    ACT_CHK -.->|"Token JWT con claim sv (versión de sesión)"| SESION["Cada petición: se carga el usuario de BD; 401 si no existe, inactivo, desactivado o sv distinto; roles desde BD"]
 
     subgraph RESET ["🔑 Olvidé mi contraseña"]
         FORGOT --> FORGOT_EMAIL[Insertar email]
@@ -23,7 +24,7 @@
         RESET_FORM --> RESET_VAL{Código válido y contraseñas OK?}
         RESET_VAL -->|No / Expirado| RESET_REENVIAR[Solicitar nuevo código → invalida anteriores y reenvía]
         RESET_REENVIAR --> FORGOT_EM
-        RESET_VAL -->|Sí| RESET_OK[Contraseña actualizada]
+        RESET_VAL -->|Sí| RESET_OK[Contraseña actualizada: sessionVersion +1, sesiones anteriores invalidadas]
         RESET_OK --> LOGIN_RESET["Login ?reset=1 → banner: Contraseña actualizada"]
         LOGIN_RESET --> LOGIN
     end
@@ -125,7 +126,7 @@
         UEDIT --> UEDIT_OK[Usuario actualizado]
         UEDIT_OK --> ULIST
         ULIST --> UREACT_CHK{¿Usuario inactivo?}
-        UREACT_CHK -->|Sí| UREACT[Reactivar cuenta: isActive = true]
+        UREACT_CHK -->|Sí| UREACT[Reactivar cuenta: deactivated = false (isActive no cambia)]
         UREACT --> ULIST
         ULIST --> UELIM_CHK{Desactivar usuario?}
         UELIM_CHK -->|Último admin del sistema| UBLOCK[Bloqueado: no se puede dejar sin admins]

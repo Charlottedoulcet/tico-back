@@ -10,8 +10,13 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
 
+import com.femcoders.tico.exception.ExceptionResponseBuilder;
+import com.femcoders.tico.security.filter.CsrfFilter;
 import com.femcoders.tico.security.filter.JWTAuthenticationFilter;
 import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
+
+import com.femcoders.tico.repository.UserRepository;
+import com.femcoders.tico.service.RateLimiterService;
 
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -23,23 +28,34 @@ public class SecurityConfig {
         private final CustomAuthenticationManager customAuthenticationManager;
         private final CorsConfigurationSource corsConfigurationSource;
         private final JwtTokenService jwtTokenService;
+        private final RateLimiterService rateLimiterService;
+        private final UserRepository userRepository;
+        private final ExceptionResponseBuilder exceptionResponseBuilder;
 
         public SecurityConfig(CustomAuthenticationManager customAuthenticationManager,
                         CorsConfigurationSource corsConfigurationSource,
-                        JwtTokenService jwtTokenService) {
+                        JwtTokenService jwtTokenService,
+                        RateLimiterService rateLimiterService,
+                        UserRepository userRepository,
+                        ExceptionResponseBuilder exceptionResponseBuilder) {
                 this.customAuthenticationManager = customAuthenticationManager;
                 this.corsConfigurationSource = corsConfigurationSource;
+                this.userRepository = userRepository;
                 this.jwtTokenService = jwtTokenService;
+                this.rateLimiterService = rateLimiterService;
+                this.exceptionResponseBuilder = exceptionResponseBuilder;
         }
 
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
                 JWTAuthenticationFilter authenticationFilter = new JWTAuthenticationFilter(
-                                customAuthenticationManager, jwtTokenService);
+                                customAuthenticationManager, jwtTokenService,
+                                rateLimiterService, exceptionResponseBuilder);
                 authenticationFilter.setFilterProcessesUrl("/login");
 
                 http
+                                // Spring CSRF stays off: CsrfFilter checks the proof, only for cookie sessions.
                                 .csrf(csrf -> csrf.disable())
                                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                                 .authorizeHttpRequests(auth -> auth
@@ -54,14 +70,18 @@ public class SecurityConfig {
                                                 .anyRequest().authenticated())
                                 .addFilter(authenticationFilter)
                                 .addFilterAfter(
-                                                new JWTAuthorizationFilter(customAuthenticationManager, jwtTokenService),
+                                                new JWTAuthorizationFilter(customAuthenticationManager, jwtTokenService, userRepository),
                                                 JWTAuthenticationFilter.class)
+                                .addFilterAfter(new CsrfFilter(jwtTokenService, exceptionResponseBuilder),
+                                                JWTAuthorizationFilter.class)
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                                 .exceptionHandling(ex -> ex
                                                 .authenticationEntryPoint((request, response, authException) -> response
                                                                 .sendError(HttpServletResponse.SC_UNAUTHORIZED,
-                                                                                "No autorizado")));
+                                                                                request.getAttribute(JWTAuthorizationFilter.INVALID_TOKEN_ATTRIBUTE) != null
+                                                                                                ? JWTAuthorizationFilter.INVALID_TOKEN_MESSAGE
+                                                                                                : "No autorizado")));
 
                 return http.build();
         }

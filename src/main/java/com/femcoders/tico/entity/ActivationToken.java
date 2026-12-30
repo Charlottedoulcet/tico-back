@@ -34,7 +34,7 @@ public class ActivationToken {
   @JoinColumn(name = "user_id", nullable = false)
   private User user;
 
-  @Column(nullable = false, length = 6)
+  @Column(nullable = false, length = 100)
   private String code;
 
   @Enumerated(EnumType.STRING)
@@ -46,6 +46,9 @@ public class ActivationToken {
 
   @Column(nullable = false)
   private boolean used = false;
+
+  @Column(nullable = false)
+  private int failedAttempts = 0;
 
   @CreationTimestamp
   @Column(nullable = false, updatable = false)

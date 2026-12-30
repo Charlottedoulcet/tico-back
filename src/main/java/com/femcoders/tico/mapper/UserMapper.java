@@ -14,7 +14,7 @@ import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.UserRole;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InstantMappingUtils.class)
 public interface UserMapper {
 
     @Mapping(target = "passwordHash", ignore = true)
@@ -22,6 +22,7 @@ public interface UserMapper {
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "isActive", ignore = true)
+    @Mapping(target = "deactivated", ignore = true)
     void updateEntity(UpdateUserRequest dto, @MappingTarget User entity);
 
     User toEntity(AdminCreateUserRequest dto);

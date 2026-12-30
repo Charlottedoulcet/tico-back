@@ -1,0 +1,56 @@
+name: tico
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env (copy .env.example)}
+      POSTGRES_USER: ${DB_USERNAME:?Set DB_USERNAME in .env (copy .env.example)}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example)}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit
+    environment:
+      MP_UI_AUTH: ${MAILPIT_USER:?Set MAILPIT_USER in .env (copy .env.example)}:${MAILPIT_PASSWORD:?Set MAILPIT_PASSWORD in .env (copy .env.example)}
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  backend:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_MAIL_HOST: mailpit
+      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:?Set DB_NAME in .env (copy .env.example)}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env (copy .env.example)}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example)}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (copy .env.example)}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:?Set JWT_EXPIRATION in .env (copy .env.example)}
+      FRONTEND_URL: http://localhost:5173
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      DEMO_MODE: ${DEMO_MODE:-true}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  frontend:
+    build:
+      context: ../tico-front
+      args:
+        VITE_API_URL: http://localhost:8080
+    ports:
+      - "127.0.0.1:5173:80"
+
+volumes:
+  db-data:

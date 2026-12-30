@@ -5,18 +5,22 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 @RequiredArgsConstructor
@@ -53,31 +57,41 @@ public class GlobalExceptionHandler {
         return responseBuilder.build(HttpStatus.CONFLICT, ex.getMessage(), null);
     }
 
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleOptimisticLock(ObjectOptimisticLockingFailureException ex) {
+        return responseBuilder.build(HttpStatus.CONFLICT,
+                "El recurso ha sido modificado por otra persona. Recarga e inténtalo de nuevo", null);
+    }
+
     @ExceptionHandler(InvalidValueException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidValue(InvalidValueException ex) {
         return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
-    }
-
-    @ExceptionHandler(MissingParameterException.class)
-    public ResponseEntity<Map<String, Object>> handleMissingParam(MissingParameterException ex) {
-        return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
-    }
-
-    @ExceptionHandler(InvalidIdException.class)
-    public ResponseEntity<Map<String, Object>> handleInvalidId(InvalidIdException ex) {
-        return responseBuilder.build(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
-    }
-
-    @ExceptionHandler(MethodNotAllowedException.class)
-    public ResponseEntity<Map<String, Object>> handleMethodNotAllowed(MethodNotAllowedException ex) {
-        return responseBuilder.build(HttpStatus.METHOD_NOT_ALLOWED, ex.getMessage(), null);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadableMessage(
             HttpMessageNotReadableException ex) {
         return responseBuilder.build(HttpStatus.BAD_REQUEST,
-                "El valor enviado no es válido. Revisa los campos prioridad y estado", null);
+                "El cuerpo de la petición no se puede leer", null);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNoResource(NoResourceFoundException ex) {
+        return responseBuilder.build(HttpStatus.NOT_FOUND, "El recurso solicitado no existe", null);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMediaTypeNotSupported(
+            HttpMediaTypeNotSupportedException ex) {
+        return responseBuilder.build(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "El tipo de contenido enviado no está soportado", null);
+    }
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<Map<String, Object>> handleUnknownSortProperty(
+            PropertyReferenceException ex) {
+        return responseBuilder.build(HttpStatus.BAD_REQUEST,
+                "El campo de ordenación '" + ex.getPropertyName() + "' no existe", null);
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)

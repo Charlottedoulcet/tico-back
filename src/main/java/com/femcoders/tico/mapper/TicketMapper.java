@@ -13,7 +13,7 @@ import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InstantMappingUtils.class)
 public interface TicketMapper {
 
     @Mapping(target = "id", ignore = true)
@@ -25,8 +25,10 @@ public interface TicketMapper {
     @Mapping(target = "closedAt", ignore = true)
     @Mapping(target = "emailSubject", ignore = true)
     @Mapping(target = "labels", ignore = true)
+    @Mapping(target = "version", ignore = true)
     Ticket toEntity(TicketCreateRequest dto);
 
+    @Mapping(target = "createdById", source = "createdBy.id")
     @Mapping(target = "createdByName", source = "createdBy.name")
     @Mapping(target = "assignedToId", source = "assignedTo.id")
     @Mapping(target = "assignedToName", source = "assignedTo.name")
@@ -40,7 +42,7 @@ public interface TicketMapper {
             return Set.of();
         }
         return labels.stream()
-                .map(l -> new LabelSummary(l.getName(), l.getColor(), l.getIsActive()))
+                .map(l -> new LabelSummary(l.getId(), l.getName(), l.getColor(), l.getIsActive()))
                 .collect(Collectors.toSet());
     }
 }

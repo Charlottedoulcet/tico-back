@@ -56,7 +56,7 @@ public class UserDetail implements UserDetails {
 
   @Override
   public boolean isEnabled() {
-    return user.getIsActive();
+    return Boolean.TRUE.equals(user.getIsActive()) && !Boolean.TRUE.equals(user.getDeactivated());
   }
 
 }

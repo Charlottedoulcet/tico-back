@@ -20,7 +20,6 @@ import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.mapper.TicketMessageMapper;
 import com.femcoders.tico.repository.TicketMessageRepository;
 import com.femcoders.tico.repository.TicketRepository;
-import com.femcoders.tico.service.event.TicketEmailEvent;
 
 @Service
 @RequiredArgsConstructor
@@ -38,8 +37,7 @@ public class TicketMessageServiceImpl implements TicketMessageService {
         User currentUser = authService.getAuthenticatedUser();
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-        if (currentUser.getRoles().contains(UserRole.EMPLOYEE)
-                && !ticket.getCreatedBy().getId().equals(currentUser.getId())) {
+        if (!ServiceRules.isAdminOrCreator(currentUser, ticket)) {
             throw new ForbiddenActionException("No tienes acceso a los mensajes de este ticket");
         }
         return ticketMessageRepository.findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(ticketId, pageable)
@@ -60,30 +58,16 @@ public class TicketMessageServiceImpl implements TicketMessageService {
         boolean authorIsAssignedAdmin = ticket.getAssignedTo() != null
                 && ticket.getAssignedTo().getId().equals(currentUser.getId());
         boolean authorIsCreator = ticket.getCreatedBy().getId().equals(currentUser.getId());
-        boolean creatorIsAdmin = ticket.getCreatedBy().getRoles().contains(UserRole.ADMIN);
 
         if (authorIsAssignedAdmin && !authorIsCreator) {
-            if (!creatorIsAdmin) {
-                eventPublisher.publishEvent(new TicketEmailEvent(
-                        "NEW_MESSAGE",
-                        ticket.getCreatedBy().getEmail(),
-                        ticket.getCreatedBy().getName(),
-                        ticket.getEmailSubject(),
-                        saved.getContent()));
-            }
-            notificationService.create(
-                    ticket.getId(),
-                    currentUser,
-                    ticket.getCreatedBy().getId(),
+            ServiceRules.notifyTicket(eventPublisher, notificationService, ticket, currentUser, "NEW_MESSAGE",
+                    saved.getContent(), ticket.getCreatedBy(),
                     "Nueva respuesta en tu ticket: " + ticket.getEmailSubject());
         }
 
-        if (authorIsCreator && !authorIsAssignedAdmin && ticket.getAssignedTo() != null) {
-            notificationService.create(
-                    ticket.getId(),
-                    currentUser,
-                    ticket.getAssignedTo().getId(),
-                    "Nueva respuesta en el ticket: " + ticket.getEmailSubject());
+        if (authorIsCreator && !authorIsAssignedAdmin) {
+            ServiceRules.notifyTicket(eventPublisher, notificationService, ticket, currentUser, null, null,
+                    ticket.getAssignedTo(), "Nueva respuesta en el ticket: " + ticket.getEmailSubject());
         }
 
         return ticketMessageMapper.toResponseDTO(saved);
@@ -92,8 +76,7 @@ public class TicketMessageServiceImpl implements TicketMessageService {
     private Ticket loadTicketForAuthorizedUser(Long ticketId, User currentUser) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", "id", ticketId));
-        if (currentUser.getRoles().contains(UserRole.EMPLOYEE)
-                && !ticket.getCreatedBy().getId().equals(currentUser.getId())) {
+        if (!ServiceRules.isAdminOrCreator(currentUser, ticket)) {
             throw new ForbiddenActionException("Solo el creador del ticket puede responder en él");
         }
         if (currentUser.getRoles().contains(UserRole.ADMIN)

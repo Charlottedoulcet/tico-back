@@ -7,7 +7,7 @@ public interface AuthService {
 
      public User getAuthenticatedUser();
 
-     public User getOptionalAuthenticatedUser();
+     public void logout();
 
      public void requestReset(String email);
 

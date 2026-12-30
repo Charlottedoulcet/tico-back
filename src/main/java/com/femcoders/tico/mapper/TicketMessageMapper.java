@@ -7,7 +7,7 @@ import com.femcoders.tico.dto.response.TicketMessageResponse;
 import com.femcoders.tico.entity.TicketMessage;
 import org.mapstruct.Mapping;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InstantMappingUtils.class)
 public interface TicketMessageMapper {
 
     @Mapping(target = "id", ignore = true)
@@ -15,6 +15,7 @@ public interface TicketMessageMapper {
     @Mapping(target = "author", ignore = true)
     @Mapping(target = "isRead", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
+    @Mapping(target = "recipientId", ignore = true)
 
     TicketMessage toEntity(TicketMessageRequest dto);
 

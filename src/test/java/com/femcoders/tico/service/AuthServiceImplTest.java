@@ -4,19 +4,29 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.doThrow;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import org.springframework.context.ApplicationEventPublisher;
+import com.femcoders.tico.service.event.PasswordResetEmailEvent;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -30,6 +40,7 @@ import com.femcoders.tico.entity.ActivationToken;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.TokenType;
 import com.femcoders.tico.exception.BadRequestException;
+import com.femcoders.tico.exception.RateLimitException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.ActivationTokenRepository;
 import com.femcoders.tico.repository.UserRepository;
@@ -40,8 +51,11 @@ class AuthServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private ActivationTokenRepository tokenRepository;
     @Mock private EmailService emailService;
+    @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private ActivationService activationService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private RateLimiterService rateLimiterService;
+    @Mock private EntityManager entityManager;
     @Mock private SecurityContext securityContext;
     @Mock private Authentication authentication;
 
@@ -60,6 +74,14 @@ class AuthServiceImplTest {
         mockUser.setPasswordHash("hashedPassword");
 
         SecurityContextHolder.setContext(securityContext);
+        lenient().when(passwordEncoder.matches("ABC123", "hash_ABC123")).thenReturn(true);
+        lenient().when(rateLimiterService.tryConsume(startsWith("reset-request "))).thenReturn(true);
+    }
+
+    // The mocked context lives on the test thread: left there, later integration tests cannot authenticate.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -67,7 +89,7 @@ class AuthServiceImplTest {
         when(securityContext.getAuthentication()).thenReturn(authentication);
         when(authentication.isAuthenticated()).thenReturn(true);
         when(authentication.getPrincipal()).thenReturn("ana@test.com");
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
         User result = authService.getAuthenticatedUser();
 
@@ -87,7 +109,7 @@ class AuthServiceImplTest {
         when(securityContext.getAuthentication()).thenReturn(authentication);
         when(authentication.isAuthenticated()).thenReturn(true);
         when(authentication.getPrincipal()).thenReturn("noexiste@test.com");
-        when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("noexiste@test.com")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> authService.getAuthenticatedUser());
     }
@@ -95,46 +117,84 @@ class AuthServiceImplTest {
     @Test
     void requestReset_debeEnviarEmail_cuandoDatosCorrectos() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
-        when(tokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("ABC234");
 
         authService.requestReset("ana@test.com");
 
-        verify(emailService).sendResetEmail(eq("ana@test.com"), eq("Ana García"), anyString());
-        verify(tokenRepository).save(any(ActivationToken.class));
+        verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "ABC234"));
+        // The mail service is not called inside the transaction.
+        verifyNoInteractions(emailService);
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoRateLimitSuperado() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuotaDeEmailsAgotada() {
         when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(RuntimeException.class, () -> authService.requestReset("ana@test.com"));
-        verify(emailService, never()).sendResetEmail(any(), any(), any());
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
+        verify(activationService, never()).generateCodeAndSaveToken(any(), any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoUsuarioNoExiste() {
-        when(rateLimiterService.tryConsume("noexiste@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("noexiste@test.com")).thenReturn(Optional.empty());
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioNoExiste() {
+        when(userRepository.findByEmailIgnoreCase("noexiste@test.com")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> authService.requestReset("noexiste@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("noexiste@test.com"));
+        verify(rateLimiterService, never()).tryConsume("noexiste@test.com");
+        verify(tokenRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
     @Test
-    void requestReset_debeLanzarExcepcion_cuandoCuentaNoActivada() {
+    void requestReset_noEnviaNadaYNoLanza_cuandoCuentaNoActivada() {
         mockUser.setIsActive(false);
-        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
-        when(userRepository.findByEmail("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
 
-        assertThrows(BadRequestException.class, () -> authService.requestReset("ana@test.com"));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
+        verify(rateLimiterService, never()).tryConsume("ana@test.com");
+        verify(tokenRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher, emailService);
     }
 
+    @Test
+    void requestReset_noEnviaNadaYNoLanza_cuandoUsuarioDesactivado() {
+        mockUser.setDeactivated(true);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
+        verify(rateLimiterService, never()).tryConsume("ana@test.com");
+        verify(tokenRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher, emailService);
+    }
+
+    @Test
+    void confirmReset_debeLanzarNotFound_cuandoUsuarioDesactivadoConTokenAnterior() {
+        mockUser.setDeactivated(true);
+        mockUser.setPasswordHash("oldHash");
+        ActivationToken token = new ActivationToken();
+        token.setUser(mockUser);
+        token.setCode("hash_ABC123");
+        token.setUsed(false);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(token));
+
+        assertThrows(ResourceNotFoundException.class, () -> authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+
+        assertEquals("oldHash", mockUser.getPasswordHash());
+        assertFalse(token.isUsed());
+        assertEquals(0, token.getFailedAttempts());
+        verify(userRepository, never()).save(any());
+    }
 
     @Test
     void confirmReset_debeCambiarContrasena_cuandoDatosCorrectos() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -148,14 +208,16 @@ class AuthServiceImplTest {
 
         assertTrue(token.isUsed());
         assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+        verify(userRepository).incrementSessionVersion(1L);
         verify(userRepository).save(mockUser);
+        verify(entityManager).refresh(token, LockModeType.PESSIMISTIC_WRITE);
     }
 
     @Test
     void confirmReset_debeLanzarExcepcion_cuandoCodigoIncorrecto() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -165,13 +227,14 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
     }
 
     @Test
     void confirmReset_debeLanzarExcepcion_cuandoTokenExpirado() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().minusMinutes(10));
 
@@ -181,13 +244,14 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
     }
 
     @Test
     void confirmReset_debeLanzarExcepcion_cuandoContrasenasNoCoinciden() {
         ActivationToken token = new ActivationToken();
         token.setUser(mockUser);
-        token.setCode("ABC123");
+        token.setCode("hash_ABC123");
         token.setUsed(false);
         token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
 
@@ -197,5 +261,176 @@ class AuthServiceImplTest {
                 .thenReturn(Optional.of(token));
 
         assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+        verify(userRepository, never()).incrementSessionVersion(any());
+    }
+
+    // ── Intentos fallidos de código ──────────────────────────────────────────
+
+    private ActivationToken resetToken(int failedAttempts) {
+        ActivationToken token = new ActivationToken();
+        token.setUser(mockUser);
+        token.setCode("hash_ABC123");
+        token.setUsed(false);
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        token.setFailedAttempts(failedAttempts);
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(token));
+        return token;
+    }
+
+    @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoCodigoIncorrecto() {
+        ActivationToken token = resetToken(0);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "WRONG1", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+    }
+
+    @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoTokenExpirado() {
+        ActivationToken token = resetToken(0);
+        token.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+    }
+
+    @Test
+    void confirmReset_debeCambiarContrasena_cuandoCuatroFallosYCodigoCorrecto() {
+        resetToken(4);
+        when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
+
+        authService.confirmReset(new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123"));
+
+        assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+    }
+
+    @Test
+    void confirmReset_debeSumarIntentoFallido_cuandoTokenYaUsado() {
+        ActivationToken token = resetToken(0);
+        token.setUsed(true);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(dto));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(tokenRepository).save(token);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmReset_debeLanzarRateLimit_cuandoCincoFallosAunqueCodigoCorrecto() {
+        ActivationToken token = resetToken(5);
+        ResetPasswordConfirmRequest dto = new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123");
+
+        RateLimitException ex = assertThrows(RateLimitException.class, () -> authService.confirmReset(dto));
+
+        assertTrue(ex.getMessage().toLowerCase().contains("espera"));
+        assertTrue(ex.getMessage().toLowerCase().contains("código"));
+        assertEquals("hashedPassword", mockUser.getPasswordHash());
+        assertFalse(token.isUsed());
+        verify(userRepository, never()).save(any());
+    }
+
+    // ── Límite de emails ─────────────────────────────────────────────────────
+
+    @Test
+    void requestReset_debeUsarEmailEnMinusculasComoClave() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(false);
+        when(userRepository.findByEmailIgnoreCase(any())).thenReturn(Optional.of(mockUser));
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("Ana@Test.com"));
+
+        verify(rateLimiterService).tryConsume("ana@test.com");
+        verifyNoInteractions(eventPublisher, emailService);
+    }
+
+    @Test
+    void requestReset_invalidatesEarlierResetTokensBeforeCreatingTheNewOne() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("ABC234");
+
+        authService.requestReset("ana@test.com");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(tokenRepository, activationService, eventPublisher);
+        order.verify(tokenRepository).invalidatePendingTokens(1L, TokenType.RESET);
+        order.verify(activationService).generateCodeAndSaveToken(mockUser, TokenType.RESET);
+        order.verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "ABC234"));
+        verify(tokenRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmReset_whenTokenUsedOrExpired_doesNotCheckTheCode() {
+        ActivationToken token = resetToken(0);
+        token.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+
+        assertThrows(BadRequestException.class, () -> authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+
+        assertEquals(1, token.getFailedAttempts());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void requestReset_debeLimitarAntesDeBuscarUsuario_conCuotaPropia() {
+        when(rateLimiterService.tryConsume("reset-request ghost@test.com")).thenReturn(false);
+
+        assertThrows(RateLimitException.class, () -> authService.requestReset("Ghost@Test.com"));
+
+        verify(userRepository, never()).findByEmailIgnoreCase(any());
+        verify(rateLimiterService, never()).tryConsume("ghost@test.com");
+        verifyNoInteractions(eventPublisher, emailService);
+    }
+
+    @Test
+    void requestReset_afterCodeIsLockedOut_newCodeAllowsPasswordReset() {
+        resetToken(5);
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+        ActivationToken fresh = new ActivationToken();
+        fresh.setUser(mockUser);
+        fresh.setType(TokenType.RESET);
+        fresh.setCode("hash_XYZ234");
+        fresh.setExpiresAt(LocalDateTime.now().plusMinutes(30));
+        when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("XYZ234");
+        when(passwordEncoder.encode("nuevaPass123")).thenReturn("hashedNuevaPass");
+        when(passwordEncoder.matches("XYZ234", "hash_XYZ234")).thenReturn(true);
+
+        assertThrows(RateLimitException.class, () -> authService
+                .confirmReset(new ResetPasswordConfirmRequest("ana@test.com", "ABC123", "nuevaPass123", "nuevaPass123")));
+        assertEquals("hashedPassword", mockUser.getPasswordHash());
+
+        authService.requestReset("ana@test.com");
+
+        verify(eventPublisher).publishEvent(new PasswordResetEmailEvent(1L, "ana@test.com", "Ana García", "XYZ234"));
+        when(tokenRepository.findFirstByUserEmailAndTypeAndUsedFalseOrderByCreatedAtDesc("ana@test.com", TokenType.RESET))
+                .thenReturn(Optional.of(fresh));
+
+        authService.confirmReset(
+                new ResetPasswordConfirmRequest("ana@test.com", "XYZ234", "nuevaPass123", "nuevaPass123"));
+
+        assertEquals("hashedNuevaPass", mockUser.getPasswordHash());
+        assertTrue(fresh.isUsed());
+    }
+
+    @Test
+    void should_publish_event_and_not_throw_when_mail_service_would_fail() {
+        when(rateLimiterService.tryConsume("ana@test.com")).thenReturn(true);
+        when(userRepository.findByEmailIgnoreCase("ana@test.com")).thenReturn(Optional.of(mockUser));
+        when(activationService.generateCodeAndSaveToken(mockUser, TokenType.RESET)).thenReturn("ABC234");
+        lenient().doThrow(new IllegalStateException("SMTP down")).when(emailService)
+                .sendResetEmail(anyString(), anyString(), anyString());
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> authService.requestReset("ana@test.com"));
+
+        verify(eventPublisher).publishEvent(any(PasswordResetEmailEvent.class));
+        verify(emailService, never()).sendResetEmail(any(), any(), any());
     }
 }

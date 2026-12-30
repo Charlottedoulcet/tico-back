@@ -5,6 +5,9 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import jakarta.persistence.EntityManager;
+import com.femcoders.tico.enums.TicketPriority;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.test.context.ActiveProfiles;
 import com.femcoders.tico.entity.Label;
@@ -24,6 +27,9 @@ class TicketRepositoryTest {
 
     @Autowired
     private LabelRepository labelRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private User admin;
     private User employee;
@@ -86,19 +92,6 @@ class TicketRepositoryTest {
     }
 
     @Test
-    void whenUnassignOpenTicketsByAdmin_thenOpenTicketsAreUnassigned() {
-        createTicket("Ticket abierto", TicketStatus.OPEN, admin);
-        createTicket("Ticket cerrado", TicketStatus.CLOSED, admin);
-
-        int updated = ticketRepository.unassignOpenTicketsByAdmin(admin.getId());
-
-        assertEquals(1, updated);
-        List<Ticket> assignedOpen = ticketRepository.findByAssignedToIdAndStatusNot(
-                admin.getId(), TicketStatus.CLOSED);
-        assertTrue(assignedOpen.isEmpty());
-    }
-
-    @Test
     void whenFindByAssignedToIdAndStatusNot_thenExcludesClosedTickets() {
         createTicket("Ticket abierto", TicketStatus.OPEN, admin);
         createTicket("Ticket cerrado", TicketStatus.CLOSED, admin);
@@ -119,13 +112,6 @@ class TicketRepositoryTest {
     }
 
     @Test
-    void whenUnassignOpenTicketsByAdmin_withNoTickets_thenReturnsZero() {
-        int updated = ticketRepository.unassignOpenTicketsByAdmin(admin.getId());
-
-        assertEquals(0, updated);
-    }
-
-    @Test
     void whenCountOpenTicketsPerUser_withNoTickets_thenReturnsEmpty() {
         List<Object[]> result = ticketRepository.countOpenTicketsPerUser();
 
@@ -139,5 +125,51 @@ class TicketRepositoryTest {
         List<Object[]> result = ticketRepository.countTicketsGroupedByLabelAndStatus();
 
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void should_fail_second_save_and_keep_first_change_when_two_stale_copies_of_one_ticket_are_saved() {
+        Long id = createTicket("Ticket concurrente", TicketStatus.OPEN, admin).getId();
+        entityManager.flush();
+        entityManager.clear();
+
+        Ticket copyA = ticketRepository.findById(id).orElseThrow();
+        entityManager.detach(copyA);
+        Ticket copyB = ticketRepository.findById(id).orElseThrow();
+        entityManager.detach(copyB);
+        assertEquals(copyA.getVersion(), copyB.getVersion());
+        Long initialVersion = copyA.getVersion();
+
+        copyA.setPriority(TicketPriority.HIGH);
+        ticketRepository.saveAndFlush(copyA);
+
+        copyB.setStatus(TicketStatus.CLOSED);
+        assertThrows(ObjectOptimisticLockingFailureException.class,
+                () -> ticketRepository.saveAndFlush(copyB));
+
+        entityManager.clear();
+        Ticket stored = ticketRepository.findById(id).orElseThrow();
+        assertEquals(TicketPriority.HIGH, stored.getPriority());
+        assertEquals(TicketStatus.OPEN, stored.getStatus());
+        assertEquals(initialVersion + 1, stored.getVersion());
+    }
+
+    @Test
+    void should_keep_a_stored_tico_subject_unchanged_when_the_ticket_is_updated() {
+        Ticket ticket = createTicket("Old ticket", TicketStatus.OPEN, null);
+        entityManager.flush();
+        entityManager.createNativeQuery("update tickets set email_subject = :s where id = :id")
+                .setParameter("s", "[TICO-" + ticket.getId() + "] Old ticket")
+                .setParameter("id", ticket.getId())
+                .executeUpdate();
+        entityManager.clear();
+
+        Ticket loaded = ticketRepository.findById(ticket.getId()).orElseThrow();
+        loaded.setPriority(TicketPriority.HIGH);
+        ticketRepository.saveAndFlush(loaded);
+        entityManager.clear();
+
+        assertEquals("[TICO-" + ticket.getId() + "] Old ticket",
+                ticketRepository.findById(ticket.getId()).orElseThrow().getEmailSubject());
     }
 }

@@ -24,12 +24,15 @@ import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
-import lombok.Data;
+import jakarta.persistence.Version;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "tickets")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 public class Ticket {
 
@@ -81,9 +84,33 @@ public class Ticket {
     @JoinTable(name = "ticket_labels", joinColumns = @JoinColumn(name = "ticket_id"), inverseJoinColumns = @JoinColumn(name = "label_id"))
     private Set<Label> labels = new HashSet<>();
 
+    // Optimistic lock: a save of a stale copy fails instead of overwriting a colleague's change.
+    // Null until the first insert; the database default covers rows that already exist.
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version;
+
     @PostPersist
     public void generateEmailSubject() {
-        this.emailSubject = "[TICO-" + this.id + "] " + this.title;
+        this.emailSubject = "[TIC-" + this.id + "] " + this.title;
+    }
+
+    // Identity equality on the id: two copies of one ticket are equal, whatever their state or version.
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof Ticket)) {
+            return false;
+        }
+        Ticket that = (Ticket) other;
+        return id != null && id.equals(that.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return Ticket.class.hashCode();
     }
 
     public void close() {

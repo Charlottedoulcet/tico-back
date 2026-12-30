@@ -2,9 +2,12 @@ package com.femcoders.tico.service;
 
 import java.util.List;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+
+import com.femcoders.tico.mapper.InstantMappingUtils;
 
 import lombok.RequiredArgsConstructor;
 
@@ -12,12 +15,15 @@ import com.femcoders.tico.dto.response.NotificationResponse;
 import com.femcoders.tico.dto.response.NotificationSummaryResponse;
 import com.femcoders.tico.entity.TicketMessage;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.exception.InvalidValueException;
 import com.femcoders.tico.exception.ResourceNotFoundException;
 import com.femcoders.tico.repository.TicketMessageRepository;
 
 @Service
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
+
+  private static final int MAX_PAGE_SIZE = 100;
 
   private final TicketMessageRepository ticketMessageRepository;
   private final AuthService authService;
@@ -33,12 +39,11 @@ public class NotificationServiceImpl implements NotificationService {
   }
 
   @Override
-  public List<NotificationResponse> getUnread() {
+  public Page<NotificationResponse> getUnread(int page, int size) {
+    Pageable pageable = toPageable(page, size);
     Long userId = authService.getAuthenticatedUser().getId();
-    return ticketMessageRepository.findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId)
-        .stream()
-        .map(this::toDTO)
-        .toList();
+    return ticketMessageRepository.findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId, pageable)
+        .map(this::toDTO);
   }
 
   @Override
@@ -52,9 +57,9 @@ public class NotificationServiceImpl implements NotificationService {
 
   @Override
   public NotificationSummaryResponse getPaginatedSummary(int page, int size) {
+    Pageable pageable = toPageable(page, size);
     Long userId = authService.getAuthenticatedUser().getId();
     long unreadCount = ticketMessageRepository.countByRecipientIdAndIsReadFalse(userId);
-    Pageable pageable = PageRequest.of(page, size);
     List<NotificationResponse> recentNotifications = ticketMessageRepository
         .findByRecipientIdAndIsReadFalseOrderByCreatedAtDesc(userId, pageable)
         .getContent()
@@ -79,12 +84,22 @@ public class NotificationServiceImpl implements NotificationService {
     ticketMessageRepository.markAllAsReadByRecipient(userId);
   }
 
+  private Pageable toPageable(int page, int size) {
+    if (page < 0) {
+      throw new InvalidValueException("La página no puede ser negativa");
+    }
+    if (size < 1) {
+      throw new InvalidValueException("El tamaño de página debe ser al menos 1");
+    }
+    return PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE));
+  }
+
   private NotificationResponse toDTO(TicketMessage n) {
     return new NotificationResponse(
         n.getId(),
         n.getTicketId(),
         n.getContent(),
         n.getIsRead(),
-        n.getCreatedAt());
+        InstantMappingUtils.toInstant(n.getCreatedAt()));
   }
 }
