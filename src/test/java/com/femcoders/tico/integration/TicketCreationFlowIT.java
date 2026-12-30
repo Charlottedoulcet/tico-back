@@ -73,7 +73,7 @@ class TicketCreationFlowIT {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Mi impresora no funciona"))
                 .andExpect(jsonPath("$.status").value("OPEN"))
-                .andExpect(jsonPath("$.emailSubject").value(startsWith("[TICO-")));
+                .andExpect(jsonPath("$.emailSubject").value(startsWith("[TIC-")));
 
         List<Ticket> tickets = ticketRepository.findByCreatedById(employee.getId());
         assertEquals(1, tickets.size());
@@ -82,7 +82,7 @@ class TicketCreationFlowIT {
         assertEquals(TicketStatus.OPEN, saved.getStatus());
         assertEquals(TicketPriority.MEDIUM, saved.getPriority());
         assertNotNull(saved.getEmailSubject());
-        assertTrue(saved.getEmailSubject().startsWith("[TICO-"));
+        assertTrue(saved.getEmailSubject().startsWith("[TIC-"));
     }
 
     @Test

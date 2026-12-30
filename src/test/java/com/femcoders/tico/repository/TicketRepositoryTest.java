@@ -153,4 +153,23 @@ class TicketRepositoryTest {
         assertEquals(TicketStatus.OPEN, stored.getStatus());
         assertEquals(initialVersion + 1, stored.getVersion());
     }
+
+    @Test
+    void should_keep_a_stored_tico_subject_unchanged_when_the_ticket_is_updated() {
+        Ticket ticket = createTicket("Old ticket", TicketStatus.OPEN, null);
+        entityManager.flush();
+        entityManager.createNativeQuery("update tickets set email_subject = :s where id = :id")
+                .setParameter("s", "[TICO-" + ticket.getId() + "] Old ticket")
+                .setParameter("id", ticket.getId())
+                .executeUpdate();
+        entityManager.clear();
+
+        Ticket loaded = ticketRepository.findById(ticket.getId()).orElseThrow();
+        loaded.setPriority(TicketPriority.HIGH);
+        ticketRepository.saveAndFlush(loaded);
+        entityManager.clear();
+
+        assertEquals("[TICO-" + ticket.getId() + "] Old ticket",
+                ticketRepository.findById(ticket.getId()).orElseThrow().getEmailSubject());
+    }
 }

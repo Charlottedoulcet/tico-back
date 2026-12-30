@@ -9,6 +9,11 @@ import com.femcoders.tico.repository.LabelRepository;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.security.JwtTokenService;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,7 +40,7 @@ class LabelCreationFlowIT {
     private MockMvc mockMvc;
     @Autowired
     private UserRepository userRepository;
-    @Autowired
+    @MockitoSpyBean
     private LabelRepository labelRepository;
     @Autowired
     private JwtTokenService jwtTokenService;
@@ -126,6 +131,24 @@ class LabelCreationFlowIT {
                 .andExpect(jsonPath("$.mensaje").value("Ya existe una etiqueta con ese nombre."));
 
         assertEquals(1, labelRepository.findByNameContainingIgnoreCase("Duplicado", org.springframework.data.domain.Pageable.unpaged()).getTotalElements());
+    }
+
+    @Test
+    void createLabel_whenDatabaseRejectsTheNameAfterThePreCheck_returns409WithSameMessage() throws Exception {
+        User admin = saveUser("admin4@test.com", UserRole.ADMIN);
+        String token = jwtTokenService.createToken(
+                admin.getEmail(), admin.getId(), Set.of("ROLE_ADMIN"), admin.getSessionVersion());
+        // Another request won the race: the pre-check saw nothing, the database refuses the insert.
+        doReturn(false).when(labelRepository).existsByNameIgnoreCase(any());
+        doThrow(new DataIntegrityViolationException("duplicate")).when(labelRepository).save(any());
+        doThrow(new DataIntegrityViolationException("duplicate")).when(labelRepository).saveAndFlush(any());
+
+        mockMvc.perform(post("/api/labels")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new LabelRequest("Carrera", "#111111"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensaje").value("Ya existe una etiqueta con ese nombre."));
     }
 
     private User saveUser(String email, UserRole role) {

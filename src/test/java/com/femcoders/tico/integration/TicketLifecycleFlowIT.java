@@ -96,7 +96,7 @@ class TicketLifecycleFlowIT {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.emailSubject").value(
-                        org.hamcrest.Matchers.startsWith("[TICO-")))
+                        org.hamcrest.Matchers.startsWith("[TIC-")))
                 .andReturn();
 
         Long ticketId = objectMapper.readTree(
