@@ -372,20 +372,21 @@ MAIL_USERNAME=example-sender@example.com
 MAIL_PASSWORD=example-mail-password-change-me
 MAIL_FROM=noreply@example.com
 
-# Primer admin (opcional; solo se crea si no existe ningún admin)
-ADMIN_EMAIL=admin@example.com
-ADMIN_NAME=Example Admin
-ADMIN_PASSWORD=example-admin-password-change-me
+# Primer admin (opcional; solo se crea si no existe ningún admin).
+# Descomenta y pon valores propios y únicos antes del primer arranque: no uses estos de ejemplo.
+# ADMIN_EMAIL=admin@example.com
+# ADMIN_NAME=Example Admin
+# ADMIN_PASSWORD=example-admin-password-change-me
 
 # Frontend
 FRONTEND_URL=http://localhost:5173
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 
 # Server (opcional; Render inyecta PORT automáticamente; solo necesario en local si quieres forzarlo)
-PORT=8080
+# PORT=8080
 ```
 
-El bloque es idéntico a `.env.example`. **Obligatorias** (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Todos los valores del ejemplo son falsos: sustitúyelos por los tuyos. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
+El bloque es idéntico a `.env.example`. **Obligatorias** (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Las líneas `ADMIN_*` y `PORT` vienen comentadas: si quieres crear el primer admin, descoméntalas y pon un email y una contraseña propios y únicos **antes del primer arranque** (cambiar las variables después no modifica un admin ya creado). Los valores del ejemplo son falsos: sustitúyelos por los tuyos. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
 
 4. **Iniciar la aplicación**
 
@@ -443,7 +444,7 @@ El proyecto cuenta con varias decenas de clases de test (`*Test.java` y `*IT.jav
 
 ### Tests de integración
 
-Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, `PostgresV6MigrationIT`, `PostgresV8MigrationIT`, `PostgresTicketSortIT` y `ActivationMigrationIT`, que usan PostgreSQL con Testcontainers). Cada test está anotado con `@Transactional`, por lo que los cambios en BD se revierten automáticamente al terminar. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
+Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring Boot** usando H2 como base de datos en memoria (salvo `PostgresMigrationIT`, `PostgresV6MigrationIT`, `PostgresV8MigrationIT`, `PostgresTicketSortIT` y `ActivationMigrationIT`, que usan PostgreSQL con Testcontainers). Muchos tests están anotados con `@Transactional`, por lo que sus cambios en BD se revierten automáticamente al terminar; los que no lo están (p. ej. `AdminInitializerIT`, `AssignVsDemotionIT`, `EmailFailureLoggingIT`, `LastActiveAdminIT`, `TicketConcurrentSaveIT` y los de PostgreSQL) confirman sus cambios y limpian sus datos por su cuenta. El `EmailService` se sustituye por un mock (`@MockitoBean`) para evitar envíos reales de email. MockMvc ejecuta peticiones HTTP completas atravesando seguridad, controladores, servicios, repositorios y base de datos.
 
 | Clase                      | Qué verifica                                                                                                                                                          |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -629,10 +630,10 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
 
 | Método | Endpoint                     | Descripción                                      |
 | ------ | ---------------------------- | ------------------------------------------------ |
-| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization` y en la cookie `tico_session` (`Secure` según la propiedad `app.session.cookie.secure`: `true` por defecto, `false` en dev). Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
+| POST   | `/login`                     | Login — devuelve JWT en cabecera `Authorization` y en la cookie de sesión (`__Host-tico_session` por defecto; `tico_session` con el perfil `dev`; `Secure` según la propiedad `app.session.cookie.secure`: `true` por defecto, `false` en dev). Tras 5 fallos del mismo email desde la misma IP responde 429 durante 15 minutos. Todo fallo (email inexistente, contraseña incorrecta o cuenta desactivada) da 401 con el mismo mensaje y comprueba un hash |
 | POST   | `/api/auth/password/request` | Solicitar reseteo de contraseña por email; responde 200 vacío exista o no la cuenta; si el envío del email falla solo se registra en el log y la respuesta sigue siendo 200 |
 | POST   | `/api/auth/password/confirm` | Confirmar reseteo con token recibido por email   |
-| POST   | `/api/auth/logout`           | (Autenticado) Con la cookie exige la cabecera `X-CSRF-TOKEN`. Cierra todas las sesiones del usuario (incrementa `sessionVersion`) y borra la cookie `tico_session`; responde 204 |
+| POST   | `/api/auth/logout`           | (Autenticado) Con la cookie exige la cabecera `X-CSRF-TOKEN`. Cierra todas las sesiones del usuario (incrementa `sessionVersion`) y borra la cookie de sesión (`__Host-tico_session` por defecto, `tico_session` con el perfil `dev`); responde 204 |
 | GET    | `/api/auth/csrf`             | (Autenticado, cookie o cabecera) Devuelve `{ "headerName": "X-CSRF-TOKEN", "token": "..." }`, la prueba anti-CSRF de la sesión actual |
 | GET    | `/api/auth/me`               | (Autenticado) Devuelve el usuario actual (id, nombre, email y roles) |
 
