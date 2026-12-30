@@ -72,8 +72,8 @@ class DemoDataPartialStateIT {
 
         runInitializer();
 
-        assertEquals(4, userRepository.count());
-        assertEquals(2, userRepository.countByRolesContaining(UserRole.ADMIN));
+        assertEquals(8, userRepository.count());
+        assertEquals(3, userRepository.countByRolesContaining(UserRole.ADMIN));
         long labels = labelRepository.count();
         long tickets = ticketRepository.count();
         long messages = ticketMessageRepository.count();
@@ -81,7 +81,7 @@ class DemoDataPartialStateIT {
 
         runInitializer();
 
-        assertEquals(4, userRepository.count());
+        assertEquals(8, userRepository.count());
         assertEquals(labels, labelRepository.count());
         assertEquals(tickets, ticketRepository.count());
         assertEquals(messages, ticketMessageRepository.count());
@@ -93,7 +93,8 @@ class DemoDataPartialStateIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"demo-admin@example.com", "ana@example.com", "luis@example.com"})
+    @ValueSource(strings = {"demo-admin@example.com", "ana@example.com", "luis@example.com",
+            "javier@example.com", "marta@example.com", "sofia@example.com", "david@example.com"})
     void should_create_nothing_when_one_demo_email_already_exists(String email) throws Exception {
         User existing = saveUser("Cuenta previa", email, "previous-hash", UserRole.EMPLOYEE);
 
@@ -119,7 +120,7 @@ class DemoDataPartialStateIT {
 
         runInitializer();
 
-        assertEquals(3, userRepository.count());
+        assertEquals(7, userRepository.count());
         assertTrue(ticketRepository.count() >= 5);
         long hardwareLabels = labelRepository.findAll().stream()
                 .filter(l -> l.getName().equalsIgnoreCase("Hardware")).count();

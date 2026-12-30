@@ -2,7 +2,7 @@
 
 <img src="src/main/resources/images/logoTico.png" alt="TICO logo" width="160">
 
-TICO ("Tickets CoHispania") is an internal IT support tool built to replace Zendesk at CoHispania. Employees open tickets and follow them; admins assign, prioritise, answer and close them. Every ticket keeps one email thread (`[TIC-{id}] {title}`).
+TICO ("Tickets CoHispania") is an internal IT support tool built to centralise IT support requests at CoHispania. Employees open tickets and follow them; admins assign, prioritise, answer and close them. Every ticket keeps one email thread (`[TIC-{id}] {title}`).
 
 This repository is the REST API. The web app is in [tico-front](https://github.com/Charlottedoulcet/tico-front).
 

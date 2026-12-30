@@ -2,6 +2,7 @@ package com.femcoders.tico.integration;
 
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.User;
+import com.femcoders.tico.enums.TicketPriority;
 import com.femcoders.tico.enums.TicketStatus;
 import com.femcoders.tico.enums.UserRole;
 import com.femcoders.tico.repository.LabelRepository;
@@ -21,6 +22,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -58,13 +60,22 @@ class DemoDataInitializerIT {
     }
 
     @Test
-    void should_create_one_admin_and_two_employees_that_can_log_in_with_the_public_password() throws Exception {
+    void should_create_two_admins_and_five_employees() {
         List<User> users = demoUsers();
 
+        assertEquals(7, users.size());
+        assertEquals(2, users.stream().filter(u -> u.getRoles().contains(UserRole.ADMIN)).count());
+        assertTrue(users.stream().allMatch(User::getIsActive));
+    }
+
+    @Test
+    void should_let_only_the_three_documented_accounts_log_in_with_the_public_password() throws Exception {
+        List<String> documented = List.of("demo-admin@example.com", "ana@example.com", "luis@example.com");
+        demoUsers().stream().filter(u -> !documented.contains(u.getEmail()))
+                .forEach(u -> assertFalse(passwordEncoder.matches("demo1234", u.getPasswordHash()), u.getEmail()));
+        List<User> users = demoUsers().stream().filter(u -> documented.contains(u.getEmail())).toList();
+
         assertEquals(3, users.size());
-        assertEquals(1, users.stream().filter(u -> u.getRoles().contains(UserRole.ADMIN)).count());
-        assertEquals(2, users.stream().filter(u -> u.getRoles().contains(UserRole.EMPLOYEE)
-                && !u.getRoles().contains(UserRole.ADMIN)).count());
         for (User u : users) {
             assertTrue(u.getIsActive());
             assertNotEquals("demo1234", u.getPasswordHash());
@@ -95,16 +106,51 @@ class DemoDataInitializerIT {
     }
 
     @Test
-    void should_show_every_demo_message_in_its_ticket_history_and_notify_the_admin() {
-        long visible = ticketRepository.findAll().stream()
-                .mapToLong(t -> ticketMessageRepository
-                        .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(t.getId(), Pageable.unpaged())
-                        .getTotalElements())
-                .sum();
-        assertEquals(4, visible);
+    void should_create_enough_tickets_with_every_priority_spread_over_past_weeks() {
+        List<Ticket> tickets = ticketRepository.findAll();
+        LocalDateTime now = LocalDateTime.now();
 
-        User admin = demoUsers().stream().filter(u -> u.getEmail().startsWith("demo-admin")).findFirst().orElseThrow();
-        assertEquals(1, ticketMessageRepository.countByRecipientIdAndIsReadFalse(admin.getId()));
+        assertTrue(tickets.size() >= 25);
+        assertEquals(EnumSet.allOf(TicketPriority.class),
+                tickets.stream().map(Ticket::getPriority).collect(Collectors.toSet()));
+        assertTrue(tickets.stream().anyMatch(t -> t.getCreatedAt().isBefore(now.minusDays(14))));
+        for (Ticket t : tickets) {
+            assertFalse(t.getUpdatedAt().isAfter(now), t.getTitle());
+            assertFalse(t.getUpdatedAt().isBefore(t.getCreatedAt()), t.getTitle());
+            if (t.getStatus() == TicketStatus.CLOSED) {
+                assertFalse(t.getClosedAt().isBefore(t.getCreatedAt()), t.getTitle());
+                assertFalse(t.getClosedAt().isAfter(t.getUpdatedAt()), t.getTitle());
+            }
+        }
+    }
+
+    @Test
+    void should_show_conversations_in_the_ticket_history() {
+        long conversations = 0;
+        for (Ticket t : ticketRepository.findAll()) {
+            var history = ticketMessageRepository
+                    .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(t.getId(), Pageable.unpaged())
+                    .getContent();
+            history.forEach(m -> {
+                assertFalse(m.getCreatedAt().isBefore(t.getCreatedAt()), m.getContent());
+                assertFalse(m.getCreatedAt().isAfter(t.getUpdatedAt()), m.getContent());
+            });
+            if (history.size() >= 2) {
+                conversations++;
+            }
+        }
+        assertTrue(conversations >= 6);
+    }
+
+    @Test
+    void should_leave_unread_notifications_for_the_demo_admin_and_ana() {
+        assertEquals(2, unread("demo-admin@example.com"));
+        assertEquals(1, unread("ana@example.com"));
+    }
+
+    private long unread(String email) {
+        Long id = userRepository.findByEmailIgnoreCase(email).orElseThrow().getId();
+        return ticketMessageRepository.countByRecipientIdAndIsReadFalse(id);
     }
 
     @Test

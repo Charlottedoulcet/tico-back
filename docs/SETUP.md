@@ -25,7 +25,7 @@ The `ADMIN_*` lines are commented out in the example. Set them **before the firs
 
 ## Demo mode
 
-With `DEMO_MODE=true` the first start creates, once, the three demo accounts (`demo-admin@example.com`, `ana@example.com`, `luis@example.com`, public password `demo1234`), labels, tickets and messages. Never enable it on a server reachable from the internet.
+With `DEMO_MODE=true` the first start creates, once, the three demo accounts (`demo-admin@example.com`, `ana@example.com`, `luis@example.com`, public password `demo1234`), labels, tickets and messages. Four more fictional users (one of them an admin) fill the lists; they get a random password and cannot log in. Never enable it on a server reachable from the internet.
 
 🔒 **`DEMO_MODE=false` only stops creating the data. It does not delete demo accounts that already exist**, so anyone could still log in as the demo admin. Before exposing a database that has ever run in demo mode:
 
