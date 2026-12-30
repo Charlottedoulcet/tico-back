@@ -331,7 +331,7 @@ no se modifica nada, hay que corregirlos a mano.
 un mensaje `V6 stopped: ...` que indica las filas afectadas: no se borra nada, hay que
 corregirlas a mano y volver a arrancar.
 La API estará disponible en `http://localhost:8080`.
-La documentación Swagger estará en `http://localhost:8080/swagger-ui.html`.
+La documentación Swagger estará en `http://localhost:8080/swagger-ui.html` (solo con el perfil `dev`; en producción está desactivada).
 
 ### Ejecutar los tests
 
@@ -407,11 +407,13 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
    | Variable | De dónde sacarla |
    | --- | --- |
    | `DB_URL` | Página de la base de datos `tico-db` → *Internal Database URL*. Cambia el prefijo `postgres://` por `jdbc:postgresql://` (deja host, puerto y nombre de BD tal cual, sin usuario/contraseña en la URL) |
-   | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (p.ej. una contraseña de aplicación de Gmail) |
+   | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (p.ej. una contraseña de aplicación de Gmail). En producción el servidor SMTP debe ofrecer STARTTLS; si no, el correo no se envía |
    | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | Datos del primer admin; solo se crea si la base de datos no tiene ningún admin |
    | `MAIL_FROM` | Email remitente de las notificaciones |
    | `FRONTEND_URL` y `CORS_ALLOWED_ORIGINS` | URL pública que Render asigna a `tico-frontend`, p.ej. `https://tico-frontend.onrender.com` |
    | `VITE_API_URL` (en el servicio `tico-frontend`) | URL pública que Render asigna a `tico-backend`, p.ej. `https://tico-backend.onrender.com` |
+
+   En producción la app confía en la cabecera `X-Forwarded-Proto` del proxy (`server.forward-headers-strategy=framework`) para saber que la petición es HTTPS y enviar `Strict-Transport-Security`.
 
    `JWT_SECRET` se genera solo (`generateValue: true`). Como el backend y el frontend se crean
    a la vez, la primera vez tendrás que hacer el deploy, copiar las dos URLs `.onrender.com`
