@@ -7,9 +7,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -28,11 +34,16 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.femcoders.tico.dto.response.AuthResponse;
+import com.femcoders.tico.dto.response.CreateUserResponse;
 import com.femcoders.tico.dto.response.CsrfResponse;
+import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.dto.response.LabelSummary;
 import com.femcoders.tico.dto.response.LabelTicketCountsResponse;
 import com.femcoders.tico.dto.response.NotificationResponse;
 import com.femcoders.tico.dto.response.NotificationSummaryResponse;
+import com.femcoders.tico.dto.response.TicketMessageResponse;
+import com.femcoders.tico.dto.response.TicketResponse;
+import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 import com.femcoders.tico.entity.TicketMessage;
@@ -55,7 +66,6 @@ import jakarta.persistence.EntityManager;
 @ActiveProfiles("test")
 class TimestampOffsetIT {
 
-    private static final Set<String> DATE_FIELDS = Set.of("createdAt", "updatedAt", "closedAt");
     private static final String OFFSET = ".*(Z|[+-]\\d\\d:\\d\\d)$";
 
     @Autowired private MockMvc mockMvc;
@@ -132,18 +142,22 @@ class TimestampOffsetIT {
         JsonNode userJson = json(userMapper.toResponseDTO(user));
         assertEquals("2026-01-01T10:00:00Z", userJson.get("createdAt").asText());
 
-        for (JsonNode n : List.of(ticketJson, openJson, messageJson, labelJson, userJson)) {
-            assertDatesHaveOffset(n);
-        }
+        assertDatesHaveOffset(ticketJson, TicketResponse.class);
+        assertDatesHaveOffset(openJson, TicketResponse.class);
+        assertDatesHaveOffset(messageJson, TicketMessageResponse.class);
+        assertDatesHaveOffset(labelJson, LabelResponse.class);
+        assertDatesHaveOffset(userJson, UserResponse.class);
 
         // every other response DTO, including nested ones, goes through the application's ObjectMapper too
         NotificationResponse notification = new NotificationResponse(1L, 1L, "x", false, Instant.now());
-        assertDatesHaveOffset(json(notification));
-        assertDatesHaveOffset(json(new NotificationSummaryResponse(1L, List.of(notification))));
-        assertNoDateWithoutOffset(json(new CsrfResponse("X-CSRF-TOKEN", "token")));
-        assertNoDateWithoutOffset(json(new AuthResponse(1L, "u", "u@test.com", Set.of("ROLE_ADMIN"))));
-        assertNoDateWithoutOffset(json(new LabelSummary(1L, "l", "#112233", true)));
-        assertNoDateWithoutOffset(json(LabelTicketCountsResponse.from(List.of())));
+        assertDatesHaveOffset(json(notification), NotificationResponse.class);
+        assertDatesHaveOffset(json(new NotificationSummaryResponse(1L, List.of(notification))),
+                NotificationSummaryResponse.class);
+        assertNoDateWithoutOffset(json(new CsrfResponse("X-CSRF-TOKEN", "token")), CsrfResponse.class);
+        assertNoDateWithoutOffset(json(new AuthResponse(1L, "u", "u@test.com", Set.of("ROLE_ADMIN"))),
+                AuthResponse.class);
+        assertNoDateWithoutOffset(json(new LabelSummary(1L, "l", "#112233", true)), LabelSummary.class);
+        assertNoDateWithoutOffset(json(LabelTicketCountsResponse.from(List.of())), LabelTicketCountsResponse.class);
     }
 
     @Test
@@ -167,7 +181,7 @@ class TimestampOffsetIT {
                 .andReturn().getResponse().getContentAsString();
         JsonNode first = objectMapper.readTree(body).get("content").get(0);
         assertEquals("2026-01-01T10:00:00Z", first.get("createdAt").asText());
-        assertDatesHaveOffset(first);
+        assertDatesHaveOffset(first, NotificationResponse.class);
 
         String created = mockMvc.perform(post("/api/users")
                 .header("Authorization", "Bearer " + adminToken)
@@ -177,42 +191,71 @@ class TimestampOffsetIT {
                 .andReturn().getResponse().getContentAsString();
         JsonNode createdJson = objectMapper.readTree(created);
         assertTrue(createdJson.get("createdAt").asText().endsWith("Z"));
-        assertDatesHaveOffset(createdJson);
+        assertDatesHaveOffset(createdJson, CreateUserResponse.class);
     }
 
     private JsonNode json(Object dto) throws Exception {
         return objectMapper.readTree(objectMapper.writeValueAsString(dto));
     }
 
-    private void assertDatesHaveOffset(JsonNode root) {
-        List<String> dates = new ArrayList<>();
-        collect(root, dates);
-        assertFalse(dates.isEmpty(), "no date found in " + root);
-        assertNoDateWithoutOffset(root);
+    private void assertDatesHaveOffset(JsonNode root, Class<?> type) {
+        Set<String> dateFields = dateFieldNames(type, new HashSet<>());
+        assertFalse(dateFields.isEmpty(), "no date field declared in " + type);
+        assertTrue(hasDate(root, dateFields), "no date found in " + root);
+        assertNoDateWithoutOffset(root, type);
     }
 
-    /** Every date field must be a JSON string with an offset (or null); no other date-like text is allowed. */
-    private void assertNoDateWithoutOffset(JsonNode root) {
+    /** Every date field of the DTO type must be a JSON string with an offset (or null). */
+    private void assertNoDateWithoutOffset(JsonNode root, Class<?> type) {
         List<String> dates = new ArrayList<>();
-        collect(root, dates);
+        collect(root, dateFieldNames(type, new HashSet<>()), dates);
         for (String d : dates) {
             assertTrue(d.matches(OFFSET), "date without offset: " + d);
         }
     }
 
-    private void collect(JsonNode node, List<String> out) {
+    /** Names of the record components whose type is a date/time, looking into nested records and collections. */
+    private Set<String> dateFieldNames(Type type, Set<String> out) {
+        if (type instanceof ParameterizedType parameterized) {
+            for (Type argument : parameterized.getActualTypeArguments()) {
+                dateFieldNames(argument, out);
+            }
+        } else if (type instanceof Class<?> clazz && clazz.isRecord()) {
+            for (RecordComponent component : clazz.getRecordComponents()) {
+                Type componentType = component.getGenericType();
+                if (componentType instanceof Class<?> c && isDateType(c)) {
+                    out.add(component.getName());
+                } else {
+                    dateFieldNames(componentType, out);
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean isDateType(Class<?> c) {
+        return Temporal.class.isAssignableFrom(c) || Date.class.isAssignableFrom(c);
+    }
+
+    private boolean hasDate(JsonNode node, Set<String> dateFields) {
+        List<String> found = new ArrayList<>();
+        collect(node, dateFields, found);
+        return !found.isEmpty();
+    }
+
+    private void collect(JsonNode node, Set<String> dateFields, List<String> out) {
         if (node.isObject()) {
             node.fields().forEachRemaining(e -> {
                 JsonNode v = e.getValue();
-                if (DATE_FIELDS.contains(e.getKey()) && !v.isNull()) {
+                if (dateFields.contains(e.getKey()) && !v.isNull()) {
                     assertTrue(v.isTextual(), e.getKey() + " is not an ISO string: " + v);
                     out.add(v.asText());
                 } else {
-                    collect(v, out);
+                    collect(v, dateFields, out);
                 }
             });
         } else if (node.isArray()) {
-            node.forEach(c -> collect(c, out));
+            node.forEach(c -> collect(c, dateFields, out));
         } else if (node.isTextual() && node.asText().matches("^\\d{4}-\\d\\d-\\d\\d.*")) {
             out.add(node.asText());
         }
