@@ -365,7 +365,12 @@ Las líneas `ADMIN_*` vienen comentadas: sin ellas (y con `DEMO_MODE=false`) no 
 
    🔒 **`DEMO_MODE=false` solo evita crear los datos en el futuro: no borra las cuentas de demo que ya existan en la base de datos.** Quien conozca la contraseña pública `demo1234` seguiría pudiendo entrar como `demo-admin@example.com` (ADMIN). Antes de exponer una base de datos que haya arrancado alguna vez con el modo demo (en un servidor, en Render, etc.), haz una de estas dos cosas:
    - **Recomendado, si no necesitas conservar los datos:** descarta la base de datos local con `docker compose down -v` (borra el volumen) y arranca de nuevo con `DEMO_MODE=false` y tus `ADMIN_*`.
-   - **Si debes conservar los datos:** entra con un admin propio (créalo antes con `ADMIN_*` en una base vacía, o conserva uno que ya tengas) y desactiva las tres cuentas de demo con `PATCH /api/users/{id}/active` (reasigna antes sus tickets abiertos si hace falta). Comprueba después que `POST /login` con `demo1234` ya no funciona para ninguna de ellas.
+   - **Si debes conservar los datos:** necesitas un admin propio que no sea de demo. Una base creada solo con el modo demo (el caso por defecto de Compose) puede tener únicamente `demo-admin@example.com` como admin, y añadir `ADMIN_*` después **no** crea otro admin porque ya existe uno. En ese caso, créalo con el propio admin de demo:
+     1. Inicia sesión con `POST /login` como `demo-admin@example.com` / `demo1234` (y pide la prueba CSRF, ver más abajo, si usas la cookie de sesión).
+     2. Crea tu admin con `POST /api/users` y el body `{ "name": "...", "email": "tu@email.com", "roles": ["ADMIN"] }`. En Compose el código de activación llega a Mailpit (http://localhost:8025); si el envío falla, la respuesta trae `activationEmailSent: false` y puedes pedir otro código con `POST /api/activation/resend`.
+     3. Actívalo con `POST /api/activation/activate` (`email`, `code`, `password` y `confirmPassword`, con una contraseña propia de al menos 8 caracteres). Después comprueba que puedes iniciar sesión con él y cierra la sesión del admin de demo.
+     4. Con tu admin, desactiva primero a `demo-admin@example.com` con `PATCH /api/users/{id}/active?reassignEmail=tu@email.com`: el parámetro reasigna a tu admin sus tickets abiertos (asignados y creados); sin él, la petición devuelve 409 si los tiene. Luego desactiva `ana@example.com` y `luis@example.com` con `PATCH /api/users/{id}/active` (si quieres conservar sus tickets abiertos para un empleado real, añade también `reassignEmail` con un empleado activo).
+     5. Comprueba que `POST /login` con `demo1234` ya no funciona para ninguna de las tres cuentas.
 
 4. **Arrancar todo**
 
