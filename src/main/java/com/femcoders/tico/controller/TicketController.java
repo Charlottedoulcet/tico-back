@@ -75,6 +75,10 @@ public class TicketController {
         return present.isEmpty() ? null : present;
     }
 
+    @Operation(summary = "Create a ticket")
+    @ApiResponse(responseCode = "201", description = "Ticket created")
+    @ApiResponse(responseCode = "400", description = "Invalid data or labels")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
     @PostMapping
     public ResponseEntity<TicketResponse> createTicket(
             @Valid @RequestBody TicketCreateRequest dto) {
@@ -85,6 +89,8 @@ public class TicketController {
     @Operation(summary = "List all tickets, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
     @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<TicketResponse>> getAllTickets(
@@ -102,6 +108,7 @@ public class TicketController {
     @Operation(summary = "List the tickets created by the caller, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
     @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
     @GetMapping("/my-tickets")
     public ResponseEntity<Page<TicketResponse>> getMyTickets(
             @RequestParam(required = false) List<TicketStatus> status,
@@ -118,6 +125,7 @@ public class TicketController {
     @Operation(summary = "List the tickets assigned to the caller, with optional filters (several statuses, unassigned); priority and status sort in business order")
     @ApiResponse(responseCode = "200", description = "Page of tickets")
     @ApiResponse(responseCode = "400", description = "A filter value is invalid, for example an unknown status in the list")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
     @GetMapping("/assigned")
     public ResponseEntity<Page<TicketResponse>> getAssignedTickets(
             @RequestParam(required = false) List<TicketStatus> status,
@@ -134,6 +142,10 @@ public class TicketController {
     @Operation(summary = "Assign an admin to a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "Invalid data or the target is not an active admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket not found")
     @PatchMapping("/{id}/assign-admin")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> assignAdmin(
@@ -145,6 +157,10 @@ public class TicketController {
     @Operation(summary = "Change the priority of a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "Invalid data or the caller is not the assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket not found")
     @PatchMapping("/{id}/priority")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> changePriority(
@@ -156,6 +172,10 @@ public class TicketController {
     @Operation(summary = "Change the status of a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "Invalid data or the caller is not the assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket not found")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> changeStatus(
@@ -167,6 +187,10 @@ public class TicketController {
     @Operation(summary = "Close a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "Invalid data or the caller is not the assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket not found")
     @PatchMapping("/{id}/close")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> closeTicket(
@@ -178,6 +202,9 @@ public class TicketController {
     @Operation(summary = "Reopen a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "The ticket is not closed or the caller is not its creator or assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "404", description = "Ticket not found")
     @PatchMapping("/{id}/reopen")
     public ResponseEntity<TicketResponse> reopenTicket(@PathVariable Long id,
             @RequestParam(required = false) Long version) {
@@ -187,6 +214,10 @@ public class TicketController {
     @Operation(summary = "Add a label to a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "Invalid label or the caller is not the assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket or label not found")
     @PostMapping("/{id}/labels/{labelId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> assignLabel(
@@ -199,6 +230,10 @@ public class TicketController {
     @Operation(summary = "Remove a label from a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket updated")
     @ApiResponse(responseCode = "409", description = "The sent version is outdated or the ticket was changed by someone else")
+    @ApiResponse(responseCode = "400", description = "The ticket must keep an active label or the caller is not the assigned admin")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "403", description = "The caller is not an admin")
+    @ApiResponse(responseCode = "404", description = "Ticket or label not found")
     @DeleteMapping("/{id}/labels/{labelId}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TicketResponse> removeLabel(
@@ -208,6 +243,11 @@ public class TicketController {
         return new ResponseEntity<>(ticketsService.removeLabel(id, labelId, version), HttpStatus.OK);
     }
 
+    @Operation(summary = "Get the detail of a ticket")
+    @ApiResponse(responseCode = "200", description = "Ticket detail")
+    @ApiResponse(responseCode = "400", description = "The id is not valid")
+    @ApiResponse(responseCode = "401", description = "Invalid or expired token")
+    @ApiResponse(responseCode = "404", description = "Ticket not found, or the caller is neither admin nor creator")
     @GetMapping("/{id}/detail")
     public ResponseEntity<TicketResponse> getTicketById(@PathVariable Long id) {
         return new ResponseEntity<>(ticketsService.getTicketById(id), HttpStatus.OK);
