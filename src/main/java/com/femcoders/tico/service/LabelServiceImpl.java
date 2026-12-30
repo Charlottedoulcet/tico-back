@@ -3,6 +3,7 @@ package com.femcoders.tico.service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -30,16 +31,18 @@ public class LabelServiceImpl implements LabelService {
   private final LabelMapper labelMapper;
   private final TicketRepository ticketRepository;
 
+  private static final String NAME_TAKEN = "Ya existe una etiqueta con ese nombre.";
+
   @Override
   @Transactional
   public LabelResponse createLabel(LabelRequest dto) {
 
     if (labelRepository.existsByNameIgnoreCase(dto.name())) {
-      throw new ConflictException("Ya existe una etiqueta con ese nombre.");
+      throw new ConflictException(NAME_TAKEN);
     }
     Label labelEntity = labelMapper.toEntity(dto);
 
-    Label savedLabel = labelRepository.save(labelEntity);
+    Label savedLabel = saveAndFlushOrConflict(labelEntity);
 
     return toResponse(savedLabel, 0L, 0L);
   }
@@ -78,10 +81,10 @@ public class LabelServiceImpl implements LabelService {
     Label label = labelRepository.findById(id)
         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta", "id", id));
     if (labelRepository.existsByNameIgnoreCaseAndIdNot(dto.name(), id)) {
-      throw new ConflictException("Ya existe una etiqueta con ese nombre.");
+      throw new ConflictException(NAME_TAKEN);
     }
     labelMapper.updateEntity(dto, label);
-    return toResponseWithCounts(labelRepository.save(label));
+    return toResponseWithCounts(saveAndFlushOrConflict(label));
   }
 
   @Override
@@ -106,6 +109,16 @@ public class LabelServiceImpl implements LabelService {
     label.setIsActive(true);
     label.setUpdatedAt(LocalDateTime.now());
     return toResponseWithCounts(labelRepository.save(label));
+  }
+
+  // Two requests can pass the name pre-check together; the unique index on lower(name) refuses the second.
+  // The name is the only unique column written here, so a violation means the name is taken.
+  private Label saveAndFlushOrConflict(Label label) {
+    try {
+      return labelRepository.saveAndFlush(label);
+    } catch (DataIntegrityViolationException e) {
+      throw new ConflictException(NAME_TAKEN);
+    }
   }
 
   private LabelResponse toResponseWithCounts(Label label) {

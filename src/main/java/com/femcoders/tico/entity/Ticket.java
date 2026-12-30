@@ -92,7 +92,7 @@ public class Ticket {
 
     @PostPersist
     public void generateEmailSubject() {
-        this.emailSubject = "[TICO-" + this.id + "] " + this.title;
+        this.emailSubject = "[TIC-" + this.id + "] " + this.title;
     }
 
     // Identity equality on the id: two copies of one ticket are equal, whatever their state or version.

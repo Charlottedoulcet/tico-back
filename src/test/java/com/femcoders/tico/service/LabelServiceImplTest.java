@@ -78,7 +78,7 @@ class LabelServiceImplTest {
 
         when(labelRepository.existsByNameIgnoreCase("Software")).thenReturn(false);
         when(labelMapper.toEntity(mockRequest)).thenReturn(mockLabel);
-        when(labelRepository.save(mockLabel)).thenReturn(mockLabel);
+        when(labelRepository.saveAndFlush(mockLabel)).thenReturn(mockLabel);
 
         LabelResponse result = labelService.createLabel(mockRequest);
 
@@ -96,7 +96,7 @@ class LabelServiceImplTest {
         );
 
         assertEquals("Ya existe una etiqueta con ese nombre.", ex.getMessage());
-        verify(labelRepository, never()).save(any());
+        verify(labelRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -111,7 +111,7 @@ class LabelServiceImplTest {
 
         assertEquals("Ya existe una etiqueta con ese nombre.", ex.getMessage());
         verify(labelMapper, never()).updateEntity(any(), any());
-        verify(labelRepository, never()).save(any());
+        verify(labelRepository, never()).saveAndFlush(any());
     }
 
     @Test

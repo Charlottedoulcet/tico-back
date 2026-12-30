@@ -32,7 +32,7 @@ class TicketTest {
         ticket.setId(1L);
         ticket.generateEmailSubject();
 
-        assertEquals("[TICO-1] Test ticket", ticket.getEmailSubject());
+        assertEquals("[TIC-1] Test ticket", ticket.getEmailSubject());
     }
 
     @Test
