@@ -6,16 +6,16 @@ import jakarta.validation.constraints.Size;
 
 public record ActivationRequest(
 
-        @NotBlank
+        @NotBlank(message = "Se requiere correo electrónico")
         String email,
 
-        @NotBlank @Size(min = 6, max = 6)
+        @NotBlank(message = "Se requiere el código") @Size(min = 6, max = 6, message = "El código debe tener 6 caracteres")
         String code,
 
-        @NotBlank @Size(min = 8, message = "La contraseña debe tener al menos 8 caracteres") @MaxUtf8Bytes
+        @NotBlank(message = "Se requiere la contraseña") @Size(min = 8, message = "La contraseña debe tener al menos 8 caracteres") @MaxUtf8Bytes
         String password,
 
-        @NotBlank
+        @NotBlank(message = "Se requiere confirmar la contraseña")
         String confirmPassword) {
 
 }

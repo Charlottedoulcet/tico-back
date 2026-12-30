@@ -6,10 +6,10 @@ import jakarta.validation.constraints.Size;
 
 public record TicketMessageRequest(
 
-        @NotNull
+        @NotNull(message = "Se requiere el ticket")
         Long ticketId,
 
-        @NotBlank @Size(max = 2000, message = "El mensaje no puede superar los 2000 caracteres")
+        @NotBlank(message = "Se requiere el mensaje") @Size(max = 2000, message = "El mensaje no puede superar los 2000 caracteres")
         String content
 
 ) {

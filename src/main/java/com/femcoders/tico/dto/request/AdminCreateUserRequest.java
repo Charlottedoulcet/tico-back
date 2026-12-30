@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record AdminCreateUserRequest(
-        @NotBlank(message = "Se requiere el nombre") @Size(min = 2, max = 30)
+        @NotBlank(message = "Se requiere el nombre") @Size(min = 2, max = 30, message = "El nombre debe tener entre 2 y 30 caracteres")
         String name,
 
         @NotBlank(message = "Se requiere correo electrónico") @Email(message = "Formato de correo electrónico no válido")

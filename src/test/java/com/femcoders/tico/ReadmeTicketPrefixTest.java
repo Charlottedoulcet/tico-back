@@ -26,7 +26,7 @@ class ReadmeTicketPrefixTest {
 
     @Test
     void should_say_search_accepts_both_prefixes_and_only_new_tickets_use_tic() throws Exception {
-        String listing = readme().stream().filter(l -> l.contains("| `/api/tickets`")).findFirst().orElseThrow();
+        String listing = readme().stream().filter(l -> l.startsWith("| GET    | `/api/tickets`")).findFirst().orElseThrow();
 
         assertTrue(listing.contains("TIC-") && listing.contains("TICO-"));
         assertTrue(listing.contains("nuevos"), "must say that only new tickets use TIC-");
