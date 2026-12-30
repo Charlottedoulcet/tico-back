@@ -42,13 +42,13 @@ class DemoDataWithAdminIT {
     void should_keep_the_env_admin_next_to_the_demo_admin_and_not_touch_it_on_restart() throws Exception {
         User envAdmin = userRepository.findByEmailIgnoreCase("env-admin@tico.com").orElseThrow();
         String hash = envAdmin.getPasswordHash();
-        assertEquals(2, userRepository.countByRolesContaining(UserRole.ADMIN));
-        assertEquals(3, userRepository.findAll().stream()
+        assertEquals(3, userRepository.countByRolesContaining(UserRole.ADMIN));
+        assertEquals(7, userRepository.findAll().stream()
                 .filter(u -> u.getEmail().endsWith("@example.com")).count());
 
         login("env-admin@tico.com", "Str0ng-Admin-Pass!");
         User demoAdmin = userRepository.findAll().stream()
-                .filter(u -> u.getEmail().endsWith("@example.com") && u.getRoles().contains(UserRole.ADMIN))
+                .filter(u -> u.getEmail().startsWith("demo-admin@"))
                 .findFirst().orElseThrow();
         login(demoAdmin.getEmail(), "demo1234");
 
