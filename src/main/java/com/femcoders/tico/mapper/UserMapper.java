@@ -1,5 +1,6 @@
 package com.femcoders.tico.mapper;
 
+import com.femcoders.tico.utils.InstantMappingUtils;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -14,7 +15,7 @@ import com.femcoders.tico.dto.response.UserResponse;
 import com.femcoders.tico.entity.User;
 import com.femcoders.tico.enums.UserRole;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InstantMappingUtils.class)
 public interface UserMapper {
 
     @Mapping(target = "passwordHash", ignore = true)

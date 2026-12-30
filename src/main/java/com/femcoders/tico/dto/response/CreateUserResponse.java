@@ -1,6 +1,6 @@
 package com.femcoders.tico.dto.response;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Set;
 
 public record CreateUserResponse(
@@ -10,7 +10,7 @@ public record CreateUserResponse(
         Set<String> roles,
         Boolean isActive,
         long openTickets,
-        LocalDateTime createdAt,
+        Instant createdAt,
         Boolean deactivated,
         boolean activationEmailSent,
         String message

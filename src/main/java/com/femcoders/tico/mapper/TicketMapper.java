@@ -1,5 +1,6 @@
 package com.femcoders.tico.mapper;
 
+import com.femcoders.tico.utils.InstantMappingUtils;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -13,7 +14,7 @@ import com.femcoders.tico.dto.response.TicketResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.entity.Ticket;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = InstantMappingUtils.class)
 public interface TicketMapper {
 
     @Mapping(target = "id", ignore = true)

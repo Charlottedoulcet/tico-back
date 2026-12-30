@@ -5,7 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.time.LocalDateTime;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -66,7 +65,7 @@ class UserControllerTest {
     @BeforeEach
     void setUp() {
         mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false);
+                Set.of("EMPLOYEE"), false, 0L, java.time.Instant.now(), false);
     }
 
     @Test
@@ -76,7 +75,7 @@ class UserControllerTest {
                 "Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
 
         when(userService.createUser(any())).thenReturn(new CreateUserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), false, 3L, LocalDateTime.of(2024, 1, 2, 3, 4, 5), false, true, null));
+                Set.of("EMPLOYEE"), false, 3L, java.time.Instant.parse("2024-01-02T03:04:05Z"), false, true, null));
 
         mockMvc.perform(post("/api/users")
                         .with(csrf())
@@ -89,7 +88,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.roles[0]").value("EMPLOYEE"))
                 .andExpect(jsonPath("$.isActive").value(false))
                 .andExpect(jsonPath("$.openTickets").value(3))
-                .andExpect(jsonPath("$.createdAt").value("2024-01-02T03:04:05"))
+                .andExpect(jsonPath("$.createdAt").value("2024-01-02T03:04:05Z"))
                 .andExpect(jsonPath("$.deactivated").value(false))
                 .andExpect(jsonPath("$.activationEmailSent").value(true))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.nullValue()));
@@ -102,7 +101,7 @@ class UserControllerTest {
                 "Ana García", "ana@tico.com", Set.of(UserRole.EMPLOYEE));
 
         when(userService.createUser(any())).thenReturn(new CreateUserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false, false,
+                Set.of("EMPLOYEE"), false, 0L, java.time.Instant.now(), false, false,
                 "Usuario creado, pero no se ha podido enviar el email de activación."));
 
         mockMvc.perform(post("/api/users")
@@ -170,7 +169,7 @@ class UserControllerTest {
     @WithMockUser(roles = "ADMIN")
     void toggleUserActive_whenValidRequest_returns200() throws Exception {
         UserResponse deactivated = new UserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), true, 0L, LocalDateTime.now(), true);
+                Set.of("EMPLOYEE"), true, 0L, java.time.Instant.now(), true);
         when(userService.toggleUserActive(any(), any())).thenReturn(deactivated);
 
         mockMvc.perform(patch("/api/users/1/active")

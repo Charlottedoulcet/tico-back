@@ -7,6 +7,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import com.femcoders.tico.utils.InstantMappingUtils;
+
 import lombok.RequiredArgsConstructor;
 
 import com.femcoders.tico.dto.response.NotificationResponse;
@@ -98,6 +100,6 @@ public class NotificationServiceImpl implements NotificationService {
         n.getTicketId(),
         n.getContent(),
         n.getIsRead(),
-        n.getCreatedAt());
+        InstantMappingUtils.toInstant(n.getCreatedAt()));
   }
 }
