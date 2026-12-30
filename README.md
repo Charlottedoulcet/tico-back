@@ -336,8 +336,8 @@ src/test/java/com/femcoders/tico/
 1. **Clonar los dos repositorios, uno al lado del otro**
 
 ```bash
-git clone <url-de-tico-back> tico-back
-git clone <url-de-tico-front> tico-front
+git clone https://github.com/Charlottedoulcet/tico-back.git tico-back
+git clone https://github.com/Charlottedoulcet/tico-front.git tico-front
 cd tico-back
 ```
 
@@ -347,7 +347,7 @@ cd tico-back
 cp .env.example .env
 ```
 
-El archivo de ejemplo trae valores falsos que funcionan en local. Sin `.env` (o sin `JWT_SECRET`), `docker compose` falla y nombra la variable que falta.
+El archivo de ejemplo trae valores falsos que funcionan en local, pero el `JWT_SECRET` de ejemplo es público: quien lo conozca podría firmar tokens válidos. Sustitúyelo por uno propio y único **antes del primer arranque** (por ejemplo, genera uno con `openssl rand -hex 32` y pégalo en `JWT_SECRET` dentro de `.env`). Sin `.env` (o sin `JWT_SECRET`), `docker compose` falla y nombra la variable que falta.
 
 3. **Configurar el primer admin (antes del primer arranque)**
 
@@ -383,7 +383,8 @@ DB_PASSWORD=fake-local-db-password
 # Solo para arrancar sin Docker (./mvnw spring-boot:run); Compose no lo usa.
 DB_URL=jdbc:postgresql://localhost:5432/tico
 
-# Auth (JWT). Valor falso, solo para uso local (mínimo 32 caracteres).
+# Auth (JWT). Valor falso y público, solo para probar (mínimo 32 caracteres).
+# Cámbialo por uno propio y único antes del primer arranque: openssl rand -hex 32
 JWT_SECRET=fake-local-jwt-secret-not-for-production-0123456789
 JWT_EXPIRATION=86400000
 
