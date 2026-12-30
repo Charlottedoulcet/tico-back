@@ -328,44 +328,67 @@ src/test/java/com/femcoders/tico/
 
 ### Requisitos previos
 
-- **Java 21** o superior
-- **Maven 3**
-- **PostgreSQL** corriendo en el puerto `5432`
-- **Docker** en ejecución (necesario para los tests: `PostgresMigrationIT` levanta un PostgreSQL con Testcontainers)
-- Cuenta de email configurada para JavaMailSender (Gmail con contraseña de aplicación recomendado)
+- **Docker** con Docker Compose (no necesitas Java, Maven ni PostgreSQL)
+- Los repositorios `tico-back` y `tico-front` clonados **uno al lado del otro**
 
 ### Pasos
 
-1. **Clonar el repositorio**
+1. **Clonar los dos repositorios, uno al lado del otro**
 
 ```bash
-git clone <url-del-repositorio>
-cd tico_backEnd
+git clone https://github.com/Charlottedoulcet/tico-back.git tico-back
+git clone https://github.com/Charlottedoulcet/tico-front.git tico-front
+cd tico-back
 ```
 
-2. **Crear la base de datos**
-
-```sql
-CREATE DATABASE tico;
-```
-
-3. **Configurar las variables de entorno**
+2. **Crear el archivo `.env`**
 
 ```bash
 cp .env.example .env
 ```
 
-```env
-# Database (PostgreSQL)
-DB_URL=jdbc:postgresql://localhost:5432/tico
-DB_USERNAME=example_db_user
-DB_PASSWORD=example-db-password-change-me
+El archivo de ejemplo trae valores falsos para la base de datos, pero **no trae** `JWT_SECRET` ni `MAILPIT_PASSWORD`: ábrelo y rellénalos con valores propios y únicos **antes del primer arranque**. Así nadie más puede firmar tokens válidos ni leer los correos de Mailpit (que incluyen los códigos de recuperación de contraseña). Para el secreto JWT (mínimo 32 caracteres) puedes generar uno con `openssl rand -hex 32`. Si falta alguno (o no hay `.env`), `docker compose` falla y nombra la variable que falta.
 
-# Auth (JWT)
-JWT_SECRET=example-jwt-secret-change-me-at-least-32-chars
+3. **Configurar el primer admin (antes del primer arranque)**
+
+Las líneas `ADMIN_*` vienen comentadas: sin ellas no existe ningún admin y no podrás iniciar sesión. Descoméntalas en `.env` y pon un email y una contraseña propios **antes del primer arranque** (cambiarlas después no modifica un admin ya creado).
+
+4. **Arrancar todo**
+
+```bash
+docker compose up --build
+```
+
+Cuando termine de arrancar, abre:
+
+| Servicio | Dirección |
+| --- | --- |
+| Front | http://localhost:5173 |
+| API | http://localhost:8080 |
+| Swagger | http://localhost:8080/swagger-ui.html |
+| Mailpit (correos enviados) | http://localhost:8025 (usuario `MAILPIT_USER` y contraseña `MAILPIT_PASSWORD` de tu `.env`) |
+
+Todos los puertos se publican solo en `127.0.0.1` y PostgreSQL no se expone. Compose arranca el back con el perfil `dev`: la cookie de sesión `tico_session` va sin `Secure` (funciona en `http://localhost`), Swagger está activado y los correos (activación de cuenta, recuperar contraseña) no salen a Internet: se ven en Mailpit.
+
+Los datos se guardan en un volumen de Docker. `docker compose down` los conserva; `docker compose down -v` borra el volumen y deja la base de datos vacía.
+
+### Variables de entorno
+
+```env
+# Database (PostgreSQL). Valores falsos, solo para uso local.
+# Docker Compose los usa para crear la base de datos y conectar el back (Compose calcula DB_URL).
+DB_NAME=tico
+DB_USERNAME=tico_local
+DB_PASSWORD=fake-local-db-password
+# Solo para arrancar sin Docker (./mvnw spring-boot:run); Compose no lo usa.
+DB_URL=jdbc:postgresql://localhost:5432/tico
+
+# Auth (JWT). Obligatorio y sin valor de ejemplo: genera uno propio y único (mínimo 32 caracteres)
+# antes del primer arranque, por ejemplo con: openssl rand -hex 32
+JWT_SECRET=
 JWT_EXPIRATION=86400000
 
-# Mail (SMTP)
+# Mail (SMTP). Compose NO lo usa (el perfil dev usa Mailpit); solo para arrancar sin Docker o en Render.
 MAIL_HOST=smtp.gmail.com
 MAIL_PORT=587
 MAIL_USERNAME=example-sender@example.com
@@ -378,17 +401,24 @@ MAIL_FROM=noreply@example.com
 # ADMIN_NAME=Example Admin
 # ADMIN_PASSWORD=example-admin-password-change-me
 
-# Frontend
+# Mailpit (solo Compose): acceso a su web en http://localhost:8025.
+# Usuario fijo de ejemplo; la contraseña es obligatoria y sin valor de ejemplo: pon una propia.
+MAILPIT_USER=tico
+MAILPIT_PASSWORD=
+
+# Frontend. Compose NO lo usa (fija estos mismos valores); solo para arrancar sin Docker.
 FRONTEND_URL=http://localhost:5173
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 
-# Server (opcional; Render inyecta PORT automáticamente; solo necesario en local si quieres forzarlo)
+# Server (opcional; Compose NO lo usa; Render inyecta PORT automáticamente; solo necesario en local si quieres forzarlo)
 # PORT=8080
 ```
 
-El bloque es idéntico a `.env.example`. **Obligatorias** (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Las líneas `ADMIN_*` y `PORT` vienen comentadas: si quieres crear el primer admin, descoméntalas y pon un email y una contraseña propios y únicos **antes del primer arranque** (cambiar las variables después no modifica un admin ya creado). Los valores del ejemplo son falsos: sustitúyelos por los tuyos. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
+Este bloque es el contenido de `.env.example`. Compose usa `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAILPIT_USER`, `MAILPIT_PASSWORD` y `ADMIN_*`; el resto (`DB_URL`, `MAIL_*`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `PORT`) no lo usa (Compose fija sus propios valores) y solo sirve para arrancar sin Docker o en Render. **Obligatorias** sin Docker (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Los valores del ejemplo son falsos: sustitúyelos por los tuyos si despliegas en otro sitio. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
 
-4. **Iniciar la aplicación**
+### Alternativa: arranque manual (sin Docker)
+
+Necesitas **Java 21**, **Maven 3** y un **PostgreSQL** en el puerto `5432` con una base de datos `tico` (`CREATE DATABASE tico;`). Ajusta `DB_USERNAME` y `DB_PASSWORD` en `.env` a tu PostgreSQL. Para los tests hace falta además Docker en ejecución (`PostgresMigrationIT` levanta un PostgreSQL con Testcontainers).
 
 ```bash
 ./mvnw spring-boot:run
