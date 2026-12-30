@@ -76,6 +76,26 @@ flowchart LR
 
 The API is layered: controller → service → repository, with DTOs mapped by MapStruct.
 
+```mermaid
+flowchart LR
+    C["Controller<br/>HTTP, validation"] --> S["Service<br/>business rules"] --> R["Repository<br/>Spring Data JPA"] --> D[(PostgreSQL)]
+    S -. event after commit .-> E["EmailService<br/>async"]
+```
+
+**Is it MVC?** Partly. The API keeps the controller and the model of Spring MVC, but it has no view: it returns JSON and the React app renders it.
+
+### Design decisions
+
+| Decision | Why | Trade-off |
+| --- | --- | --- |
+| Layered monolith | One small app and a small team: each layer has one job and business rules are testable without HTTP | A feature touches several folders; the whole API scales and ships as one block |
+| DTOs + MapStruct | Entities and password hashes never leak into the API, which can change apart from the database | More classes and mappers to maintain |
+| JWT in an HttpOnly cookie | No server session to store, and JavaScript cannot read the token | Cookies need CSRF protection, and a signed token is harder to revoke than a server session |
+| Emails sent through events, after commit, asynchronously | A rolled back change sends no email, and the request does not wait for the mail server | No queue: an email that fails is not sent again |
+| Optimistic locking (`@Version`) | Two admins cannot silently overwrite each other's change | The second one gets a 409 and has to reload |
+| Flyway migrations | The database schema is versioned with the code | Every schema change needs a new script |
+| Rate limiting in memory | No extra service to run | Works for a single instance; counters reset on restart |
+
 ## Tech stack
 
 Java 21 · Spring Boot 3.5 · Spring Security + JWT · Spring Data JPA · PostgreSQL · Flyway · MapStruct · Lombok · springdoc-openapi · JUnit 5 · Mockito · Testcontainers · Docker
