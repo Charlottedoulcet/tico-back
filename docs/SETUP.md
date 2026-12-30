@@ -7,15 +7,15 @@
 | Variable | Used by | Notes |
 | --- | --- | --- |
 | `DB_NAME` | Compose | Database created by Compose |
-| `DB_USERNAME`, `DB_PASSWORD` | Compose, manual, Render | |
-| `DB_URL` | manual, Render | Compose computes its own |
+| `DB_USERNAME`, `DB_PASSWORD` | Compose, manual | |
+| `DB_URL` | manual | Compose computes its own |
 | `JWT_SECRET` | all | Required, at least 32 characters, unique to you |
 | `JWT_EXPIRATION` | all | Required |
 | `MAILPIT_USER`, `MAILPIT_PASSWORD` | Compose | Protect the local mailbox, which contains reset codes |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | manual, Render | If mail fails the app still starts |
-| `FRONTEND_URL` | manual, Render | Used in email links |
-| `CORS_ALLOWED_ORIGINS` | manual, Render | Comma separated, defaults to `http://localhost:5173` |
-| `PORT` | manual, Render | Defaults to `8080` |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | manual | If mail fails the app still starts |
+| `FRONTEND_URL` | manual | Used in email links |
+| `CORS_ALLOWED_ORIGINS` | manual | Comma separated, defaults to `http://localhost:5173` |
+| `PORT` | manual | Defaults to `8080` |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | all | Optional. Create the first admin, only while no admin exists |
 | `DEMO_MODE` | all | `true` by default in Compose, `false` elsewhere |
 
@@ -66,20 +66,3 @@ Flyway applies the scripts in `src/main/resources/db/migration/` at startup, and
 ## Tests
 
 Tests tagged `docker` (and the `Postgres*IT` ones) start a real PostgreSQL with Testcontainers. The rest run on H2.
-
-## Deploying on Render
-
-The project is a portfolio demo and has no production server. `render.yaml` is a Blueprint you can start from. Its front-end service still points to the original team repository (`TicoFemcoders/tico_frontEnd`), so change `repo` to yours first. Then **New → Blueprint**, connect this repository, and fill in the variables marked `sync: false`:
-
-| Variable | Value |
-| --- | --- |
-| `DB_URL` | Internal database URL, with `jdbc:postgresql://` instead of `postgres://`, without user or password |
-| `MAIL_*`, `MAIL_FROM` | Your SMTP credentials (the server must offer STARTTLS) |
-| `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | First admin |
-| `DEMO_MODE` | Leave it off |
-| `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` | Public URL of the front end |
-| `VITE_API_URL` (front service) | Public URL of the back end |
-
-The URLs are only known after the first deploy, so fill them in and deploy once more. `JWT_SECRET` is generated. The health check is `GET /actuator/health`.
-
-Behind the proxy the app reads `X-Forwarded-Proto` and `X-Forwarded-For` (HSTS and per-IP rate limit). Tomcat only trusts them from a private network address (`server.tomcat.remoteip.internal-proxies`), so the proxy must overwrite both headers and keep `Host`.

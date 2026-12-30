@@ -122,6 +122,6 @@ Built as the final project of the **FemCoders Bootcamp, 7–29 April 2026**, by 
 
 ## More documentation
 
-- [Setup: environment variables, demo mode, running without Docker, deployment](docs/SETUP.md)
+- [Setup: environment variables, demo mode, running without Docker](docs/SETUP.md)
 - [API: endpoints, authentication, rate limits](docs/API.md)
 - [Data model](docs/DATA_MODEL.md)
