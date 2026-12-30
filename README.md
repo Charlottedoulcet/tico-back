@@ -6,7 +6,7 @@ TICO ("Tickets CoHispania") is an internal IT support tool built to centralise I
 
 This repository is the REST API. The web app is in [tico-front](https://github.com/Charlottedoulcet/tico-front).
 
-**Demo video:** coming soon.
+**Demo video:** [watch it on YouTube](https://youtu.be/R5T-vnOLpLM) (1 min 38).
 
 ## Screenshots
 
