@@ -15,6 +15,7 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -91,6 +92,19 @@ class DemoDataInitializerIT {
 
         assertTrue(ticketMessageRepository.count() >= 1);
         ticketMessageRepository.findAll().forEach(m -> assertFalse(m.getContent().isBlank()));
+    }
+
+    @Test
+    void should_show_every_demo_message_in_its_ticket_history_and_notify_the_admin() {
+        long visible = ticketRepository.findAll().stream()
+                .mapToLong(t -> ticketMessageRepository
+                        .findByTicketIdAndRecipientIdIsNullOrderByCreatedAtDesc(t.getId(), Pageable.unpaged())
+                        .getTotalElements())
+                .sum();
+        assertEquals(4, visible);
+
+        User admin = demoUsers().stream().filter(u -> u.getEmail().startsWith("demo-admin")).findFirst().orElseThrow();
+        assertEquals(1, ticketMessageRepository.countByRecipientIdAndIsReadFalse(admin.getId()));
     }
 
     @Test
