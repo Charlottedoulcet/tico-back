@@ -1,6 +1,6 @@
 package com.femcoders.tico.dto.response;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record TicketMessageResponse(
         Long id,
@@ -8,6 +8,6 @@ public record TicketMessageResponse(
         String authorName,
         String content,
         Boolean isRead,
-        LocalDateTime createdAt,
+        Instant createdAt,
         Long recipientId) {
 }

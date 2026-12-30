@@ -1,6 +1,6 @@
 package com.femcoders.tico.dto.response;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Set;
 
 import com.femcoders.tico.enums.TicketPriority;
@@ -19,8 +19,8 @@ public record TicketResponse(
         Set<LabelSummary> labels,
         String emailSubject,
         String closingMessage,
-        LocalDateTime createdAt,
-        LocalDateTime updatedAt,
-        LocalDateTime closedAt,
+        Instant createdAt,
+        Instant updatedAt,
+        Instant closedAt,
         Long version) {
 }

@@ -9,7 +9,7 @@ import com.femcoders.tico.dto.response.LabelResponse;
 import com.femcoders.tico.entity.Label;
 import com.femcoders.tico.utils.LabelMappingUtils;
 
-@Mapper(componentModel = "spring", uses = LabelMappingUtils.class)
+@Mapper(componentModel = "spring", uses = { LabelMappingUtils.class, InstantMappingUtils.class })
 public interface LabelMapper {
 
     @Mapping(target = "id", ignore = true)

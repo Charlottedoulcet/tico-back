@@ -28,7 +28,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -80,7 +79,7 @@ class UserServiceImplTest {
         user.setEmail("ana@tico.com");
         user.setIsActive(false);
 
-        mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com", Set.of("EMPLOYEE"), false, 0L, LocalDateTime.now(), false);
+        mockResponse = new UserResponse(1L, "Ana García", "ana@tico.com", Set.of("EMPLOYEE"), false, 0L, java.time.Instant.now(), false);
         createRequest = new AdminCreateUserRequest("Ana García", "ana@tico.com", Set.of(com.femcoders.tico.enums.UserRole.EMPLOYEE));
     }
 
@@ -628,7 +627,7 @@ class UserServiceImplTest {
         user.setDeactivated(true);
         user.setRoles(Set.of(UserRole.EMPLOYEE));
         UserResponse deactivatedResponse = new UserResponse(1L, "Ana García", "ana@tico.com",
-                Set.of("EMPLOYEE"), true, 0L, LocalDateTime.now(), true);
+                Set.of("EMPLOYEE"), true, 0L, java.time.Instant.now(), true);
         when(ticketRepository.countOpenTicketsPerUser()).thenReturn(List.of());
         when(ticketRepository.countOpenTicketsPerAdmin()).thenReturn(List.of());
         when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(user)));

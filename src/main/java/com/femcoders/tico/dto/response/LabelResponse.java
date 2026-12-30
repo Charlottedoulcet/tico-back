@@ -1,12 +1,12 @@
 package com.femcoders.tico.dto.response;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record LabelResponse(
         Long id,
         String name,
         String color,
-        LocalDateTime createdAt,
+        Instant createdAt,
         Boolean active,
         Long activeTickets,
         Long closedTickets) {
