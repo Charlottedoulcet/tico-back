@@ -351,7 +351,26 @@ El archivo de ejemplo trae valores falsos para la base de datos, pero **no trae*
 
 3. **Configurar el primer admin (antes del primer arranque)**
 
-Las líneas `ADMIN_*` vienen comentadas: sin ellas no existe ningún admin y no podrás iniciar sesión. Descoméntalas en `.env` y pon un email y una contraseña propios **antes del primer arranque** (cambiarlas después no modifica un admin ya creado).
+Las líneas `ADMIN_*` vienen comentadas: sin ellas (y con `DEMO_MODE=false`) no existe ningún admin y no podrás iniciar sesión. Descoméntalas en `.env` y pon un email y una contraseña propios **antes del primer arranque** (cambiarlas después no modifica un admin ya creado).
+
+   **Modo demo (`DEMO_MODE`)**: Compose arranca por defecto con `DEMO_MODE=true`, que crea al inicio, solo una vez, 3 cuentas ficticias activas (sin email de activación), 4 etiquetas, 5 tickets en distintos estados y algunos mensajes, todo en español. Puedes iniciar sesión sin configurar `ADMIN_*` con cualquiera de estas cuentas, todas con la contraseña **pública** `demo1234`:
+
+   | Email | Rol |
+   |-------|-----|
+   | `demo-admin@example.com` | ADMIN |
+   | `ana@example.com` | EMPLOYEE |
+   | `luis@example.com` | EMPLOYEE |
+
+   ⚠️ Es solo para uso local (los puertos se publican solo en `127.0.0.1`): no actives `DEMO_MODE` en un despliegue accesible desde Internet. Si configuras `ADMIN_*`, tu admin se crea igualmente y convive con el admin de demo. Pon `DEMO_MODE=false` en `.env` para no crear datos de demostración.
+
+   🔒 **`DEMO_MODE=false` solo evita crear los datos en el futuro: no borra las cuentas de demo que ya existan en la base de datos.** Quien conozca la contraseña pública `demo1234` seguiría pudiendo entrar como `demo-admin@example.com` (ADMIN). Antes de exponer una base de datos que haya arrancado alguna vez con el modo demo (en un servidor, en Render, etc.), haz una de estas dos cosas:
+   - **Recomendado, si no necesitas conservar los datos:** descarta la base de datos local con `docker compose down -v` (borra el volumen) y arranca de nuevo con `DEMO_MODE=false` y tus `ADMIN_*`.
+   - **Si debes conservar los datos:** necesitas un admin propio que no sea de demo. Una base creada solo con el modo demo (el caso por defecto de Compose) puede tener únicamente `demo-admin@example.com` como admin, y añadir `ADMIN_*` después **no** crea otro admin porque ya existe uno. En ese caso, créalo con el propio admin de demo:
+     1. Inicia sesión con `POST /login` como `demo-admin@example.com` / `demo1234` (y pide la prueba CSRF, ver más abajo, si usas la cookie de sesión).
+     2. Crea tu admin con `POST /api/users` y el body `{ "name": "...", "email": "tu@email.com", "roles": ["ADMIN"] }`. En Compose el código de activación llega a Mailpit (http://localhost:8025); si el envío falla, la respuesta trae `activationEmailSent: false` y puedes pedir otro código con `POST /api/activation/resend`.
+     3. Actívalo con `POST /api/activation/activate` (`email`, `code`, `password` y `confirmPassword`, con una contraseña propia de al menos 8 caracteres). Después comprueba que puedes iniciar sesión con él y cierra la sesión del admin de demo.
+     4. Con tu admin, desactiva primero a `demo-admin@example.com` con `PATCH /api/users/{id}/active?reassignEmail=tu@email.com`: el parámetro reasigna a tu admin sus tickets abiertos (asignados y creados); sin él, la petición devuelve 409 si los tiene. Luego desactiva `ana@example.com` y `luis@example.com` con `PATCH /api/users/{id}/active` (si quieres conservar sus tickets abiertos para un empleado real, añade también `reassignEmail` con un empleado activo).
+     5. Comprueba que `POST /login` con `demo1234` ya no funciona para ninguna de las tres cuentas.
 
 4. **Arrancar todo**
 
@@ -401,6 +420,11 @@ MAIL_FROM=noreply@example.com
 # ADMIN_NAME=Example Admin
 # ADMIN_PASSWORD=example-admin-password-change-me
 
+# Modo demo (opcional, solo uso local): crea 3 cuentas ficticias (demo-admin@example.com, ana@example.com,
+# luis@example.com) con la contraseña pública demo1234, más etiquetas y tickets de ejemplo. Compose lo activa
+# por defecto (true); pon DEMO_MODE=false para desactivarlo.
+# DEMO_MODE=true
+
 # Mailpit (solo Compose): acceso a su web en http://localhost:8025.
 # Usuario fijo de ejemplo; la contraseña es obligatoria y sin valor de ejemplo: pon una propia.
 MAILPIT_USER=tico
@@ -414,7 +438,7 @@ CORS_ALLOWED_ORIGINS=http://localhost:5173
 # PORT=8080
 ```
 
-Este bloque es el contenido de `.env.example`. Compose usa `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAILPIT_USER`, `MAILPIT_PASSWORD` y `ADMIN_*`; el resto (`DB_URL`, `MAIL_*`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `PORT`) no lo usa (Compose fija sus propios valores) y solo sirve para arrancar sin Docker o en Render. **Obligatorias** sin Docker (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Los valores del ejemplo son falsos: sustitúyelos por los tuyos si despliegas en otro sitio. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
+Este bloque es el contenido de `.env.example`. Compose usa `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAILPIT_USER`, `MAILPIT_PASSWORD`, `ADMIN_*` y `DEMO_MODE`; el resto (`DB_URL`, `MAIL_*`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `PORT`) no lo usa (Compose fija sus propios valores) y solo sirve para arrancar sin Docker o en Render. **Obligatorias** sin Docker (sin ellas la aplicación no arranca): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` y `FRONTEND_URL`. `CORS_ALLOWED_ORIGINS` tiene un valor por defecto (`http://localhost:5173`). **Opcionales**: `ADMIN_EMAIL`, `ADMIN_NAME` y `ADMIN_PASSWORD` (sin ellos no se crea el primer admin) y `PORT` (por defecto `8080`). Los valores del ejemplo son falsos: sustitúyelos por los tuyos si despliegas en otro sitio. Si el correo no funciona, la aplicación arranca igual y solo falla el envío.
 
 ### Alternativa: arranque manual (sin Docker)
 
@@ -498,6 +522,10 @@ Los tests de integración (`*IT.java`) levantan el **contexto completo de Spring
 | `AssignVsDemotionIT`       | Asignar un ticket y quitar el rol ADMIN a la vez nunca deja un ticket abierto asignado a un usuario sin rol ADMIN |
 | `TicketConcurrentSaveIT`   | Sin `@Transactional`: si un compañero guarda un cambio entre la lectura y el guardado, la segunda escritura devuelve 409 y se conserva el primer cambio |
 | `AdminInitializerIT`       | Con `ADMIN_*` configurados, se crea el primer administrador al arrancar y puede hacer login |
+| `DemoDataInitializerIT`    | Con `DEMO_MODE` activo se crean 1 admin y 2 empleados que hacen login con `demo1234`, etiquetas, tickets de todos los estados y mensajes; un segundo arranque no duplica nada |
+| `DemoDataWithAdminIT`      | Con `DEMO_MODE` y `ADMIN_*` conviven ambos admins y ambos hacen login; el admin existente no cambia |
+| `DemoDataPartialStateIT`   | Con un admin ya existente se añaden los datos de demo una sola vez sin tocar al admin; si ya existe cualquiera de los emails de demo no se crea nada; una etiqueta de demo ya existente se reutiliza sin cambios |
+| `DemoModeDisabledIT`       | Sin `DEMO_MODE` no se crea ningún dato de demo; valores por defecto en `application.properties` y `compose.yaml` |
 | `SessionCookieInsecureIT`  | Con `app.session.cookie.secure=false` la cookie de sesión no lleva el atributo `Secure` |
 | `ProductionHardeningIT`    | Con la configuración base (sin perfil `dev`): STARTTLS obligatorio para el correo, y la documentación de la API (`/v3/api-docs`, Swagger) no se sirve ni a anónimos ni a autenticados |
 | `ProductionHardeningDevIT` | Con el perfil `dev`: el correo no exige STARTTLS y la documentación de la API se sirve a anónimos |
@@ -538,6 +566,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
    | `DB_URL` | Página de la base de datos `tico-db` → *Internal Database URL*. Cambia el prefijo `postgres://` por `jdbc:postgresql://` (deja host, puerto y nombre de BD tal cual, sin usuario/contraseña en la URL) |
    | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Credenciales SMTP (p.ej. una contraseña de aplicación de Gmail). En producción el servidor SMTP debe ofrecer STARTTLS; si no, el correo no se envía |
    | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | Datos del primer admin; solo se crea si la base de datos no tiene ningún admin |
+   | `DEMO_MODE` | Opcional, solo uso local. `true` crea las cuentas de demo (`demo-admin@example.com`, `ana@example.com`, `luis@example.com`, contraseña pública `demo1234`) y datos de ejemplo; por defecto `false` (en Compose, `true`). No lo actives en Render; desactivarlo después no borra las cuentas ya creadas (ver el aviso del primer arranque) |
    | `MAIL_FROM` | Email remitente de las notificaciones |
    | `FRONTEND_URL` y `CORS_ALLOWED_ORIGINS` | URL pública que Render asigna a `tico-frontend`, p.ej. `https://tico-frontend.onrender.com` |
    | `VITE_API_URL` (en el servicio `tico-frontend`) | URL pública que Render asigna a `tico-backend`, p.ej. `https://tico-backend.onrender.com` |
