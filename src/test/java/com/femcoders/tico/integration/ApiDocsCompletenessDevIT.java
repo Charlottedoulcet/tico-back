@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,7 +82,7 @@ class ApiDocsCompletenessDevIT {
         expect("PATCH /api/users/{id}/active", "200", "401", "403", "404");
     }
 
-    private static final Set<String> HTTP_METHODS = Set.of("get", "put", "post", "delete", "patch");
+    private static final Set<String> HTTP_METHODS = Set.of("get", "put", "post", "delete", "patch", "head", "options", "trace");
 
     private static void expect(String operation, String... codes) {
         EXPECTED.put(operation, String.join(",", codes));
@@ -125,6 +126,10 @@ class ApiDocsCompletenessDevIT {
             }
             Set<String> patterns = info.getPathPatternsCondition().getPatternValues();
             Set<RequestMethod> methods = info.getMethodsCondition().getMethods();
+            if (methods.isEmpty()) {
+                // @RequestMapping without a method: it answers every HTTP method.
+                methods = EnumSet.allOf(RequestMethod.class);
+            }
             for (String pattern : patterns) {
                 if (!pattern.startsWith("/api/")) {
                     continue;
