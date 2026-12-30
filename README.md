@@ -2,7 +2,7 @@
 
 <img src="src/main/resources/images/logoTico.png" alt="TICO logo" width="160">
 
-TICO ("Tickets CoHispania") is an internal IT support tool built to centralise IT support requests at CoHispania. Employees open tickets and follow them; admins assign, prioritise, answer and close them. Every ticket keeps one email thread (`[TIC-{id}] {title}`).
+TICO ("Tickets CoHispania") is an internal IT support tool that centralises IT support requests. Our team built it for CoHispania as our bootcamp final project. It is not in production there yet; that is expected in early 2027. Employees open tickets and follow them; admins assign, prioritise, answer and close them. Every ticket keeps one email thread (`[TIC-{id}] {title}`).
 
 This repository is the REST API. The web app is in [tico-front](https://github.com/Charlottedoulcet/tico-front).
 
