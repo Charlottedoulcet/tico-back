@@ -33,6 +33,7 @@ public class TicketMessageController {
 
     @Operation(summary = "Lista los mensajes de un ticket")
     @ApiResponse(responseCode = "200", description = "Página de mensajes")
+    @ApiResponse(responseCode = "400", description = "El id del ticket o un parámetro de página no es válido")
     @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
     @ApiResponse(responseCode = "403", description = "No tienes acceso a los mensajes de este ticket")
     @ApiResponse(responseCode = "404", description = "Ticket no encontrado")

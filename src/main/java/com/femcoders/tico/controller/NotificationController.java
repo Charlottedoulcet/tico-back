@@ -48,6 +48,7 @@ public class NotificationController {
 
   @Operation(summary = "Marca una notificación como leída")
   @ApiResponse(responseCode = "200", description = "Notificación marcada como leída")
+  @ApiResponse(responseCode = "400", description = "El id no es válido")
   @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
   @ApiResponse(responseCode = "404", description = "Notificación no encontrada")
   @PutMapping("/{id}/read")

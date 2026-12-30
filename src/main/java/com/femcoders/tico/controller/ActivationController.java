@@ -28,6 +28,8 @@ public class ActivationController {
   @Operation(summary = "Activa una cuenta con su código de activación")
   @ApiResponse(responseCode = "200", description = "Cuenta activada")
   @ApiResponse(responseCode = "400", description = "Datos de activación no válidos")
+  @ApiResponse(responseCode = "404", description = "No hay un código de activación para ese email")
+  @ApiResponse(responseCode = "429", description = "Demasiados intentos, hay que esperar antes de volver a intentarlo")
   @PostMapping("/activate")
   public ResponseEntity<Void> activate(@Valid @RequestBody ActivationRequest dto) {
     verificationGate.run(() -> activationService.activateAccount(dto));
@@ -37,6 +39,7 @@ public class ActivationController {
   @Operation(summary = "Reenvía el código de activación")
   @ApiResponse(responseCode = "200", description = "Código reenviado")
   @ApiResponse(responseCode = "400", description = "Datos no válidos")
+  @ApiResponse(responseCode = "429", description = "Demasiados intentos, hay que esperar antes de volver a intentarlo")
   @PostMapping("/resend")
   public ResponseEntity<Void> resend(@Valid @RequestBody ResendCodeRequest dto) {
     activationService.resendCode(dto.email());

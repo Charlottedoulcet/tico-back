@@ -245,6 +245,7 @@ public class TicketController {
 
     @Operation(summary = "Get the detail of a ticket")
     @ApiResponse(responseCode = "200", description = "Ticket detail")
+    @ApiResponse(responseCode = "400", description = "The id is not valid")
     @ApiResponse(responseCode = "401", description = "Invalid or expired token")
     @ApiResponse(responseCode = "404", description = "Ticket not found, or the caller is neither admin nor creator")
     @GetMapping("/{id}/detail")

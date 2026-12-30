@@ -71,6 +71,7 @@ public class UserController {
 
     @Operation(summary = "Devuelve un usuario por su id")
     @ApiResponse(responseCode = "200", description = "Usuario encontrado")
+    @ApiResponse(responseCode = "400", description = "El id no es válido")
     @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
     @ApiResponse(responseCode = "403", description = "No tienes permiso para realizar esta acción")
     @ApiResponse(responseCode = "404", description = "Usuario no encontrado")

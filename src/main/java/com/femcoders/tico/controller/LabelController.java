@@ -105,6 +105,7 @@ public class LabelController {
 
     @Operation(summary = "Activa una etiqueta")
     @ApiResponse(responseCode = "200", description = "Etiqueta activada")
+    @ApiResponse(responseCode = "400", description = "El id no es válido")
     @ApiResponse(responseCode = "401", description = "Token no válido o expirado")
     @ApiResponse(responseCode = "403", description = "No tienes permiso para realizar esta acción")
     @ApiResponse(responseCode = "404", description = "Etiqueta no encontrada")

@@ -11,13 +11,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -89,6 +91,9 @@ class ApiDocsCompletenessDevIT {
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    private RequestMappingHandlerMapping handlerMapping;
 
     private JsonNode paths() throws Exception {
         String body = mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString();
@@ -111,11 +116,33 @@ class ApiDocsCompletenessDevIT {
         return operations;
     }
 
+    /** Every "METHOD path" under /api/ mapped by the application controllers, read from Spring MVC itself. */
+    private Set<String> controllerOperations() {
+        Set<String> operations = new HashSet<>();
+        handlerMapping.getHandlerMethods().forEach((info, method) -> {
+            if (!method.getBeanType().getPackageName().startsWith("com.femcoders.tico.controller")) {
+                return;
+            }
+            Set<String> patterns = info.getPathPatternsCondition().getPatternValues();
+            Set<RequestMethod> methods = info.getMethodsCondition().getMethods();
+            for (String pattern : patterns) {
+                if (!pattern.startsWith("/api/")) {
+                    continue;
+                }
+                for (RequestMethod requestMethod : methods) {
+                    operations.add(requestMethod.name() + " " + pattern);
+                }
+            }
+        });
+        return operations;
+    }
+
     @Test
     void should_document_every_operation_of_the_controllers() throws Exception {
-        Set<String> documented = new HashSet<>(apiOperations().keySet());
+        Set<String> mapped = controllerOperations();
 
-        assertThat(documented).containsAll(EXPECTED.keySet());
+        assertThat(mapped).containsAll(EXPECTED.keySet());
+        assertThat(apiOperations().keySet()).containsAll(mapped);
     }
 
     @Test

@@ -71,6 +71,7 @@ public class AuthController {
   @Operation(summary = "Solicita el código para restablecer la contraseña")
   @ApiResponse(responseCode = "200", description = "Solicitud procesada")
   @ApiResponse(responseCode = "400", description = "Datos no válidos")
+  @ApiResponse(responseCode = "429", description = "Demasiados intentos, hay que esperar antes de volver a intentarlo")
   @PostMapping("/password/request")
   public ResponseEntity<Void> requestReset(@Valid @RequestBody ResetPasswordRequest dto) {
     authService.requestReset(dto.email());
@@ -80,6 +81,8 @@ public class AuthController {
   @Operation(summary = "Confirma el restablecimiento de contraseña con el código")
   @ApiResponse(responseCode = "200", description = "Contraseña restablecida")
   @ApiResponse(responseCode = "400", description = "Datos de confirmación no válidos")
+  @ApiResponse(responseCode = "404", description = "No hay un código de restablecimiento para ese email")
+  @ApiResponse(responseCode = "429", description = "Demasiados intentos, hay que esperar antes de volver a intentarlo")
   @PostMapping("/password/confirm")
   public ResponseEntity<Void> confirmReset(@Valid @RequestBody ResetPasswordConfirmRequest dto) {
     verificationGate.run(() -> authService.confirmReset(dto));
