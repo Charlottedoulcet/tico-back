@@ -1,14 +1,22 @@
 package com.femcoders.tico.security;
 
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.Set;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.filter.ForwardedHeaderFilter;
 
 import com.femcoders.tico.exception.ExceptionResponseBuilder;
 import com.femcoders.tico.security.filter.CsrfFilter;
@@ -18,6 +26,10 @@ import com.femcoders.tico.security.filter.JWTAuthorizationFilter;
 import com.femcoders.tico.repository.UserRepository;
 import com.femcoders.tico.service.RateLimiterService;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
 @Configuration
@@ -84,5 +96,44 @@ public class SecurityConfig {
                                                                                                 : "No autorizado")));
 
                 return http.build();
+        }
+
+        /**
+         * Replaces Boot's forwarded-header filter (server.forward-headers-strategy=framework). It hides
+         * X-Forwarded-For and Forwarded first, so only the proto and host headers are trusted and a client
+         * cannot choose the address that the login rate limit sees.
+         */
+        @Bean
+        public ForwardedHeaderFilter forwardedHeaderFilter() {
+                return new ProtoOnlyForwardedHeaderFilter();
+        }
+
+        @Order(Ordered.HIGHEST_PRECEDENCE)
+        static class ProtoOnlyForwardedHeaderFilter extends ForwardedHeaderFilter {
+
+                private static final Set<String> HIDDEN = Set.of("x-forwarded-for", "forwarded");
+
+                @Override
+                protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                FilterChain filterChain) throws ServletException, IOException {
+                        super.doFilterInternal(new HttpServletRequestWrapper(request) {
+                                @Override
+                                public String getHeader(String name) {
+                                        return HIDDEN.contains(name.toLowerCase()) ? null : super.getHeader(name);
+                                }
+
+                                @Override
+                                public Enumeration<String> getHeaders(String name) {
+                                        return HIDDEN.contains(name.toLowerCase()) ? Collections.emptyEnumeration()
+                                                        : super.getHeaders(name);
+                                }
+
+                                @Override
+                                public Enumeration<String> getHeaderNames() {
+                                        return Collections.enumeration(Collections.list(super.getHeaderNames()).stream()
+                                                        .filter(n -> !HIDDEN.contains(n.toLowerCase())).toList());
+                                }
+                        }, response, filterChain);
+                }
         }
 }

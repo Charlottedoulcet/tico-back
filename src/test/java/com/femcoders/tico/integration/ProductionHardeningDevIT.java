@@ -37,7 +37,10 @@ class ProductionHardeningDevIT {
                 .andExpect(jsonPath("$.openapi").exists())
                 .andExpect(jsonPath("$.paths").exists());
 
-        MockHttpServletResponse ui = mockMvc.perform(get("/swagger-ui.html")).andReturn().getResponse();
-        assertThat(ui.getStatus()).isIn(200, 302);
+        MockHttpServletResponse redirect = mockMvc.perform(get("/swagger-ui.html")).andReturn().getResponse();
+        assertThat(redirect.getStatus()).isEqualTo(302);
+        String target = redirect.getRedirectedUrl();
+        assertThat(target).isNotNull().contains("/swagger-ui/").doesNotContain("login");
+        mockMvc.perform(get(target)).andExpect(status().isOk());
     }
 }

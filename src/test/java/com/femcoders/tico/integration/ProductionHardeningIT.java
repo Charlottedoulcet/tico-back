@@ -50,9 +50,37 @@ class ProductionHardeningIT {
     void should_work_without_forwarded_header() throws Exception {
         MockHttpServletResponse res = mockMvc.perform(get("/actuator/health")).andReturn().getResponse();
 
-        // Health may be 503 in tests (no mail server); what matters is that it is public and answers.
-        assertThat(res.getStatus()).isNotIn(401, 403, 404);
+        // Health is 503 in tests (no mail server); any status other than 200 or 503 means the request failed.
+        assertThat(res.getStatus()).isIn(200, 503);
         assertThat(res.getHeader("Strict-Transport-Security")).isNull();
+    }
+
+    @Test
+    void should_keep_rate_limit_keyed_on_remote_address_when_forwarded_for_changes() throws Exception {
+        User user = new User();
+        user.setName("Test User");
+        user.setEmail("fwd@test.com");
+        user.setPasswordHash(passwordEncoder.encode("Password1!"));
+        user.setIsActive(true);
+        user.getRoles().add(UserRole.EMPLOYEE);
+        userRepository.save(user);
+
+        for (int i = 0; i < 5; i++) {
+            String spoofed = "203.0.113." + i;
+            mockMvc.perform(post("/login").with(r -> {
+                r.setRemoteAddr("10.9.0.1");
+                return r;
+            }).header("X-Forwarded-For", spoofed)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"fwd@test.com\",\"password\":\"bad-pass\"}"));
+        }
+
+        mockMvc.perform(post("/login").with(r -> {
+            r.setRemoteAddr("10.9.0.1");
+            return r;
+        }).header("X-Forwarded-For", "198.51.100.77").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"fwd@test.com\",\"password\":\"Password1!\"}"))
+                .andExpect(status().isTooManyRequests());
     }
 
     @Test
