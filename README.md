@@ -413,7 +413,7 @@ El proyecto incluye un `Dockerfile` (build multi-stage con Java 21) y un `render
    | `FRONTEND_URL` y `CORS_ALLOWED_ORIGINS` | URL pública que Render asigna a `tico-frontend`, p.ej. `https://tico-frontend.onrender.com` |
    | `VITE_API_URL` (en el servicio `tico-frontend`) | URL pública que Render asigna a `tico-backend`, p.ej. `https://tico-backend.onrender.com` |
 
-   En producción la app confía en la cabecera `X-Forwarded-Proto` del proxy (`server.forward-headers-strategy=framework`) para saber que la petición es HTTPS y enviar `Strict-Transport-Security`.
+   En producción la app confía en la cabecera `X-Forwarded-Proto` del proxy (`server.forward-headers-strategy=framework`) para saber que la petición es HTTPS y enviar `Strict-Transport-Security`, y en `X-Forwarded-For` para saber la IP real del cliente (límite de intentos de login). El proxy debe sobrescribir esas cabeceras y no reenviar las que envíe el cliente.
 
    `JWT_SECRET` se genera solo (`generateValue: true`). Como el backend y el frontend se crean
    a la vez, la primera vez tendrás que hacer el deploy, copiar las dos URLs `.onrender.com`

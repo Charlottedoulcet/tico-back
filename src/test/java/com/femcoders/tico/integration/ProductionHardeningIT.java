@@ -56,7 +56,7 @@ class ProductionHardeningIT {
     }
 
     @Test
-    void should_keep_rate_limit_keyed_on_remote_address_when_forwarded_for_changes() throws Exception {
+    void should_limit_login_per_client_address_forwarded_by_the_proxy() throws Exception {
         User user = new User();
         user.setName("Test User");
         user.setEmail("fwd@test.com");
@@ -65,12 +65,11 @@ class ProductionHardeningIT {
         user.getRoles().add(UserRole.EMPLOYEE);
         userRepository.save(user);
 
-        for (int i = 0; i < 5; i++) {
-            String spoofed = "203.0.113." + i;
+        for (int i = 0; i < 25; i++) {
             mockMvc.perform(post("/login").with(r -> {
                 r.setRemoteAddr("10.9.0.1");
                 return r;
-            }).header("X-Forwarded-For", spoofed)
+            }).header("X-Forwarded-For", "203.0.113.5")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"email\":\"fwd@test.com\",\"password\":\"bad-pass\"}"));
         }
@@ -78,9 +77,16 @@ class ProductionHardeningIT {
         mockMvc.perform(post("/login").with(r -> {
             r.setRemoteAddr("10.9.0.1");
             return r;
-        }).header("X-Forwarded-For", "198.51.100.77").contentType(MediaType.APPLICATION_JSON)
+        }).header("X-Forwarded-For", "203.0.113.5").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"fwd@test.com\",\"password\":\"Password1!\"}"))
                 .andExpect(status().isTooManyRequests());
+
+        mockMvc.perform(post("/login").with(r -> {
+            r.setRemoteAddr("10.9.0.1");
+            return r;
+        }).header("X-Forwarded-For", "198.51.100.77").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"fwd@test.com\",\"password\":\"Password1!\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test
