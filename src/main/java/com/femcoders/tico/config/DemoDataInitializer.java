@@ -103,10 +103,11 @@ public class DemoDataInitializer implements ApplicationRunner {
     laptop.setClosingMessage("El portátil está instalado y entregado. Cerramos el ticket.");
     ticketRepository.save(laptop);
 
-    message(wifi, admin, "Hemos revisado el punto de acceso y vamos a actualizar su firmware.", ana);
-    message(wifi, ana, "Gracias, avisadme cuando esté listo para probarlo de nuevo.", admin);
-    message(crash, admin, "¿Puedes indicarnos la versión del programa que usas?", luis);
-    message(printer, ana, "He probado con otro cable y sigue igual.", null);
+    message(wifi, admin, "Hemos revisado el punto de acceso y vamos a actualizar su firmware.");
+    message(wifi, ana, "Gracias, avisadme cuando esté listo para probarlo de nuevo.");
+    message(crash, admin, "¿Puedes indicarnos la versión del programa que usas?");
+    message(printer, ana, "He probado con otro cable y sigue igual.");
+    notification(wifi, ana, admin, "Nueva respuesta en el ticket: " + wifi.getEmailSubject());
 
     log.info("[DemoDataInitializer] Datos de demostración creados: 3 usuarios, 4 etiquetas y 5 tickets");
   }
@@ -143,12 +144,20 @@ public class DemoDataInitializer implements ApplicationRunner {
     return ticketRepository.save(ticket);
   }
 
-  private void message(Ticket ticket, User author, String content, User recipient) {
+  private void message(Ticket ticket, User author, String content) {
+    save(ticket, author, content, null);
+  }
+
+  private void notification(Ticket ticket, User author, User recipient, String content) {
+    save(ticket, author, content, recipient.getId());
+  }
+
+  private void save(Ticket ticket, User author, String content, Long recipientId) {
     TicketMessage message = new TicketMessage();
     message.setTicketId(ticket.getId());
     message.setAuthor(author);
     message.setContent(content);
-    message.setRecipientId(recipient == null ? null : recipient.getId());
+    message.setRecipientId(recipientId);
     ticketMessageRepository.save(message);
   }
 }
